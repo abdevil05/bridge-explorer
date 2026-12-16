@@ -1,0 +1,47 @@
+{
+ "_comment": [
+  "Decoded wBDX logs, in the shape evm.Chain.logs() returns them: web3 has already",
+  "matched each log to its ABI event and converted the arguments. Recorded from a",
+  "local devnet deployment of out/WrappedBDX.sol/WrappedBDX.json.",
+  "",
+  "The two shapes that matter are Minted and RedeemToNative. beldexTxid arrives as",
+  "0x-prefixed hex and must be stored bare, because the Beldex side writes txids bare;",
+  "beldexAddress arrives as bytes holding the base58 address as ASCII."
+ ],
+ "minted": {
+  "name": "Minted",
+  "args": {
+   "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+   "amount": 5000000000,
+   "beldexTxid": "0x3f1a9c2b7d4e5061728394a5b6c7d8e9f0112233445566778899aabbccddeeff",
+   "outputIndex": 1
+  },
+  "block_number": 42,
+  "block_hash": "0x9c1d5f7a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6",
+  "tx_hash": "0x11223344556677889900aabbccddeeff00112233445566778899aabbccddeeff",
+  "log_index": 3
+ },
+ "redeemed": {
+  "name": "RedeemToNative",
+  "args": {
+   "from": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+   "amount": 7000000000,
+   "beldexAddress": "0x3531713971557a543450583242444e5367725445396a335838515135426e626273347333534d545837793431364378554a7172544c5739375973574745426e68784838746e594463583835515241456861417a725453725a38424578346b78"
+  },
+  "block_number": 55,
+  "block_hash": "0xaabbccddeeff00112233445566778899aabbccddeeff001122334455667788990",
+  "tx_hash": "0xdeadbeef00112233445566778899aabbccddeeff00112233445566778899aabb",
+  "log_index": 0
+ },
+ "paused": {
+  "name": "Paused_",
+  "args": {
+   "by": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+  },
+  "block_number": 60,
+  "block_hash": "0xbbccddeeff00112233445566778899aabbccddeeff0011223344556677889900",
+  "tx_hash": "0xfeedface00112233445566778899aabbccddeeff00112233445566778899aabb",
+  "log_index": 0
+ },
+ "_devnet_address": "51q9qUzT4PX2BDNSgrTE9j3X8QQ5Bnbbs4s3SMTX7y416CxUJqrTLW97YsWGEBnhxH8tnYDcX85QRAEhaAzrTSrZ8BEx4kx"
+}
