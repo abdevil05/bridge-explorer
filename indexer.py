@@ -28,7 +28,6 @@ is free and can never double-count.
 """
 
 import argparse
-import importlib
 import json
 import signal
 import sys
@@ -457,14 +456,9 @@ def main(argv=None):
 
     log_level = 1 + args.verbose
 
-    if args.network:
-        # The network modules set config values and import the Flask app; importing the
-        # settings module directly keeps the indexer free of Flask.
-        importlib.import_module('networks.' + args.network)
-    try:
-        importlib.import_module('local_config')
-    except ModuleNotFoundError:
-        pass
+    # networks/ holds settings only, with no Flask dependency, so the indexer never
+    # drags the web app in.  config.load applies local_config.py on top of it.
+    config.load(args.network)
 
     if args.database:
         config.database = args.database

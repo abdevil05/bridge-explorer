@@ -28,10 +28,9 @@ import evm
 import fmt
 import matching
 
-try:
-    import local_config  # noqa: F401  -- optional operator overrides
-except ModuleNotFoundError:
-    pass
+# A network module, if there is one, was imported by the entry point above us; this
+# applies local_config.py on top of it.  See config.load for why the order matters.
+config.load()
 
 
 app = flask.Flask(__name__)
@@ -715,8 +714,6 @@ if __name__ == '__main__':
     p.add_argument('--port', type=int, default=5000)
     p.add_argument('--debug', action='store_true')
     args = p.parse_args()
-    if args.network:
-        import importlib
-        importlib.import_module('networks.' + args.network)
+    config.load(args.network)
     app.run(host=args.host, port=args.port, debug=args.debug)
     sys.exit(0)

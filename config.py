@@ -93,3 +93,36 @@ beldex_explorer_url = 'https://explorer.beldex.io'
 mainnet_url = 'https://bridge.beldex.io'
 testnet_url = ''
 devnet_url = ''
+
+
+# --- loading, in one order everywhere ------------------------------------------------
+
+def load(network=None):
+    """Apply a network's settings, then the operator's local overrides.
+
+    The order is the point.  `local_config.py` is the last word -- it is where an
+    operator puts the socket, the gateway and the contract for *their* deployment -- so
+    it has to be applied after the network module, never before.  Both entry points go
+    through here so neither can get that backwards:
+
+      * `mainnet.py` and friends (uwsgi) import their network module and then the app,
+        which calls this with no argument;
+      * `indexer.py --network X` and `explorer.py --network X` call it with the name.
+
+    In the second case `local_config` may already be imported, so it is reloaded rather
+    than skipped: importing an imported module is a no-op and would silently leave the
+    network's values on top.
+    """
+    import importlib
+    import sys
+
+    if network:
+        importlib.import_module('networks.' + network)
+    try:
+        existing = sys.modules.get('local_config')
+        if existing is not None:
+            importlib.reload(existing)
+        else:
+            importlib.import_module('local_config')
+    except ModuleNotFoundError:
+        pass            # local_config.py is optional
