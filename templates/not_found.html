@@ -1,0 +1,41 @@
+{% extends "_basic.html" %}
+{% block title %}Not found · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Nothing found</h2>
+  <p class="mono hash">{{ value }}</p>
+
+  <div class="panel">
+  {% if kind == 'beldex_txid' %}
+    <p>That looks like a Beldex transaction id, but the index holds no deposit or release for it.</p>
+    <ul>
+      <li>The transaction may not have paid the bridge gateway at all.</li>
+      <li>It may be too recent: the indexer scans forward, so a transfer appears a few seconds
+        after its block.</li>
+      <li>It may be older than the index. Check the indexer's cursor on the
+        <a href="/">overview</a>.</li>
+    </ul>
+  {% elif kind == 'evm_tx' %}
+    <p>That looks like an EVM transaction hash, but no mint or redeem in the index came from it.</p>
+    <ul>
+      <li>It may be on a chain this explorer does not follow.</li>
+      <li>It may be too recent, or below the contract's deploy block.</li>
+    </ul>
+  {% elif kind == 'evm_address' %}
+    <p>That is a valid EVM address, but no mint or redeem in the index involves it.</p>
+  {% elif kind == 'beldex_address' %}
+    <p>That is a valid Beldex address, but no redeem in the index asks to be paid to it.</p>
+    <p class="small muted">Only redeems can be found for a Beldex address: a release pays one-time
+      output keys, and Beldex inputs are private, so neither a payment to it nor one from it is
+      recorded under the address itself.</p>
+  {% else %}
+    <p>That is not an id this explorer recognises.</p>
+    <p class="small muted">It takes a Beldex transaction id (64 hex characters), an EVM transaction
+      hash or address (<code>0x…</code>), or a Beldex address. A Beldex address is checked by its
+      base58 checksum, so a mistyped one is rejected rather than looked up.</p>
+  {% endif %}
+    <p><a href="/search">What can be searched, and what cannot →</a></p>
+  </div>
+</div>
+{% endblock %}

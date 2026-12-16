@@ -1,0 +1,246 @@
+/* Beldex bridge explorer.
+ *
+ * The palette is the Beldex blockchain explorer's, so the two sites read as one family:
+ * dark greys #1c1c26 / #262634 / #313143 / #393944, Beldex green #39d540, link blue
+ * #0a7bc2, red #c50022.  Layout classes (.Wrapper, .Table, .TitleDivider, .bel-label,
+ * .beldex-border) keep their meaning from that stylesheet.
+ *
+ * The additions here are the things a bridge has and a blockchain does not: a transfer
+ * timeline, status pills, cap meters, and the reserves chart.
+ */
+
+:root {
+    --primary-bg-color: #1c1c26;
+    --panel-bg-color: #262634;
+    --header-bg-color: #313143;
+    --border-color: #393944;
+    --primary-fg-color: white;
+    --muted-fg-color: #a2a2a2;
+    --primary-link-highlight-color: #39d540;
+    --control-bg-color: #39d540;
+    --control-fg-color: black;
+    --text-highlight-color: #39d540;
+    --link-color: #0a7bc2;
+    --bad-color: #c50022;
+    --warn-color: #d9a406;
+
+    /* Chart series.  Validated against the #1c1c26 surface for the dark-mode
+     * lightness band, chroma floor, CVD separation and contrast; the brand green
+     * #39d540 itself sits above the band, so the series green is one step deeper and
+     * stays in the same family.  Deutan ΔE 28.1 between the two. */
+    --series-locked: #2fb83a;
+    --series-supply: #0a7bc2;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    font-size: 80%;
+    background-color: var(--primary-bg-color);
+    font-family: sans-serif;
+    color: var(--primary-fg-color);
+}
+
+h1, h2, h3, h4, h5, h6 {
+    text-align: left;
+    font-weight: normal;
+    margin-bottom: 0.2em;
+    color: var(--primary-fg-color);
+}
+
+a:link, a:visited { text-decoration: underline; color: var(--primary-fg-color); font-size: 14px; }
+a:hover { color: var(--control-bg-color); }
+
+code, .mono, .hash { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.hash { word-break: break-all; }
+
+.Wrapper { width: 1150px; max-width: 96%; margin: 20px auto 20px; }
+
+/* --- header ------------------------------------------------------------------------- */
+
+#header > #header-content { display: flex; flex-wrap: wrap; padding: 12px 0; align-items: center; }
+#header h1.Header { flex: 1 1 320px; margin: 0; }
+#header h1.Header img { width: 175px; vertical-align: middle; }
+#header h1.Header .sitename {
+    font-size: 18px; margin-left: 12px; color: var(--muted-fg-color);
+    border-left: 1px solid var(--border-color); padding-left: 12px;
+}
+#header form.top-search { flex: 1 1 480px; display: flex; }
+#header form.top-search input[type="text"] {
+    flex: 1 1 auto; padding: 2px 12px; background-color: var(--panel-bg-color);
+    border: 0; border-radius: 8px 0 0 8px; height: 34px; font-size: 1em; color: white;
+}
+#header form.top-search input[type="text"]:focus { outline: 1px solid var(--control-bg-color); }
+.PageButton {
+    background-color: var(--link-color); height: 38px; padding: 5px 14px; font-size: 1em;
+    color: #fff; border: none; font-family: sans-serif; border-radius: 0 8px 8px 0;
+    cursor: pointer;
+}
+.PageButton:hover { background-color: #3bc041; color: #fff; }
+
+.TitleUnderliner, .TitleDivider { height: 1px; width: 100%; background-color: var(--control-bg-color); }
+.TitleDivider { margin: 1em 0; }
+
+nav.mainnav { margin: 10px 0; }
+.beldex-border {
+    border: 1px solid #3ad540; padding: 4px 10px; margin-right: 6px; border-radius: 5px;
+    display: inline-block; margin-bottom: 6px;
+}
+.beldex-border a { text-decoration: none; }
+.beldex-border.here { background: rgba(57, 213, 64, 0.16); }
+
+/* --- panels and stat tiles ----------------------------------------------------------- */
+
+.panel {
+    background: var(--panel-bg-color); border-radius: 10px; padding: 16px 20px;
+    margin-bottom: 20px;
+}
+.panel > h2, .panel > h3 { margin-top: 0; }
+
+.myflex { display: flex; flex-wrap: wrap; gap: 12px; }
+.bel-label {
+    display: inline-block; background: var(--panel-bg-color); padding: 16px 12px;
+    border-radius: 8px; text-align: center; flex: 1 1 0; min-width: 150px;
+}
+.bel-label label { color: var(--muted-fg-color) !important; font-size: 14px; display: block; }
+.bel-label .bel-number { font-size: 20px; margin-top: 10px; display: inline-block; }
+.bel-label .bel-sub { display: block; font-size: 12px; color: var(--muted-fg-color); margin-top: 6px; }
+
+label { color: var(--text-highlight-color); }
+.muted { color: var(--muted-fg-color); }
+.small { font-size: 12px; }
+
+/* --- status pills --------------------------------------------------------------------
+ * A state is never carried by colour alone: every pill shows a glyph and a word. */
+
+.pill {
+    display: inline-block; padding: 2px 9px; border-radius: 10px; font-size: 12px;
+    white-space: nowrap; border: 1px solid transparent;
+}
+.pill-done    { background: rgba(47, 184, 58, 0.18);  color: #7ae383; border-color: #2fb83a; }
+.pill-waiting { background: rgba(217, 164, 6, 0.18);  color: #f0c64f; border-color: #d9a406; }
+.pill-pending { background: rgba(10, 123, 194, 0.20); color: #6cb8ea; border-color: #0a7bc2; }
+.pill-bad     { background: rgba(197, 0, 34, 0.20);   color: #ff8097; border-color: #c50022; }
+.pill-unknown { background: rgba(162, 162, 162, 0.16); color: #c9c9c9; border-color: #6a6a78; }
+
+.status-banner {
+    display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-radius: 10px;
+    background: var(--panel-bg-color); border-left: 4px solid var(--control-bg-color);
+    margin-bottom: 20px;
+}
+.status-banner.state-paused,
+.status-banner.state-frozen  { border-left-color: var(--bad-color); }
+.status-banner.state-takeover { border-left-color: var(--warn-color); }
+.status-banner.state-unknown  { border-left-color: var(--muted-fg-color); }
+.status-banner .big { font-size: 20px; }
+
+/* --- tables --------------------------------------------------------------------------- */
+
+table {
+    width: 100%; border-collapse: collapse; border-radius: 10px;
+    box-shadow: 0 1px 1px #888888; margin-bottom: 10px;
+}
+table thead tr {
+    font-weight: bold; color: #fff; background-color: var(--header-bg-color); height: 40px;
+}
+table th:first-child { border-radius: 6px 0 0 0; }
+table th:last-child  { border-radius: 0 6px 0 0; }
+table tbody { background: var(--panel-bg-color); }
+table td { height: 35px; text-align: center; padding: 6px 8px; }
+table th { padding: 6px 8px; }
+table.left td, table.left th { text-align: left; }
+table tbody tr + tr { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+
+/* A label/value list: the shape most of this site's facts take. */
+table.metadata td { text-align: left; }
+table.metadata td.key { width: 22ex; color: var(--text-highlight-color); vertical-align: top; }
+
+.empty { padding: 24px; text-align: center; color: var(--muted-fg-color); }
+
+/* --- transfer timeline ----------------------------------------------------------------
+ * Four steps, left to right: a step is done or it is not, and an undone step carries the
+ * reason it is waiting.  No step is ever shown as done on inference alone. */
+
+.timeline { display: flex; flex-wrap: wrap; gap: 0; margin: 18px 0; }
+.timeline .step {
+    flex: 1 1 180px; padding: 12px 14px; background: var(--panel-bg-color);
+    border-top: 3px solid var(--border-color); margin-right: 2px; border-radius: 0 0 6px 6px;
+}
+.timeline .step:last-child { margin-right: 0; }
+.timeline .step.done { border-top-color: var(--series-locked); }
+.timeline .step.current { border-top-color: var(--warn-color); }
+.timeline .step .mark { font-size: 16px; margin-right: 6px; }
+.timeline .step .name { font-weight: bold; }
+.timeline .step .note { display: block; margin-top: 6px; font-size: 12px; color: var(--muted-fg-color); }
+
+.reason {
+    margin: 14px 0; padding: 12px 16px; border-radius: 8px;
+    background: rgba(217, 164, 6, 0.12); border-left: 3px solid var(--warn-color);
+}
+.reason.ok { background: rgba(47, 184, 58, 0.12); border-left-color: var(--series-locked); }
+.note-box {
+    margin: 14px 0; padding: 12px 16px; border-radius: 8px;
+    background: rgba(10, 123, 194, 0.12); border-left: 3px solid var(--link-color);
+}
+
+/* --- cap meters ------------------------------------------------------------------------ */
+
+.meter { background: #15151d; border-radius: 4px; height: 10px; overflow: hidden; margin: 6px 0; }
+.meter > span { display: block; height: 100%; background: var(--series-locked); }
+.meter.high > span { background: var(--warn-color); }
+.meter.full > span { background: var(--bad-color); }
+
+/* --- the reserves chart -----------------------------------------------------------------
+ * Two series on one axis -- locked BDX and wBDX supply are the same unit, which is the
+ * whole point of the chart, so a second scale would hide exactly the gap it is drawn to
+ * show.  A legend names both, because the two lines sit on top of each other when the
+ * bridge is healthy and end labels would collide. */
+
+.chart { background: var(--panel-bg-color); border-radius: 10px; padding: 12px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart .grid { stroke: var(--border-color); stroke-width: 1; }
+.chart .axis-label { fill: var(--muted-fg-color); font-size: 11px; }
+.chart .series-locked { fill: none; stroke: var(--series-locked); stroke-width: 2;
+                        stroke-linejoin: round; stroke-linecap: round; }
+.chart .series-supply { fill: none; stroke: var(--series-supply); stroke-width: 2;
+                        stroke-linejoin: round; stroke-linecap: round; }
+
+.legend { display: flex; gap: 20px; margin: 10px 0 0 4px; font-size: 12px; color: var(--muted-fg-color); }
+.legend .key { display: inline-flex; align-items: center; gap: 7px; }
+.legend .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.legend .swatch.locked { background: var(--series-locked); }
+.legend .swatch.supply { background: var(--series-supply); }
+
+/* --- committee ---------------------------------------------------------------------------- */
+
+.mn-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-grid .mn {
+    background: #4c4c5a63; border: 1px solid #423e3e; color: white; padding: 5px 7px;
+    border-radius: 5px; font-size: 11px; text-decoration: none;
+}
+.mn-grid .mn:hover { background: var(--primary-bg-color); border-color: #4e4e5d; }
+.mn-grid .mn.checked-in { border-color: var(--series-locked); }
+.mn-grid .mn.missed { border-color: var(--bad-color); }
+
+/* --- events -------------------------------------------------------------------------------- */
+
+tr.alarming td { background: rgba(197, 0, 34, 0.10); }
+.syntax-highlight pre {
+    font-size: 12px; overflow-x: auto; border: 1px solid var(--header-bg-color);
+    padding: 10px; background: #15151d; border-radius: 6px;
+}
+
+/* --- footer ---------------------------------------------------------------------------------- */
+
+.bel-footer {
+    margin-top: 10px; background: var(--panel-bg-color); min-height: 50px; display: flex;
+    width: 100%; justify-content: center; align-items: center; border-radius: 10px;
+    flex-wrap: wrap; gap: 6px; padding: 10px 16px; box-sizing: border-box; text-align: center;
+}
+
+.pages { display: flex; justify-content: center; gap: 14px; margin: 20px 0; }
+
+@media (max-width: 720px) {
+    #header form.top-search { margin-top: 10px; }
+    table.metadata td.key { width: auto; display: block; }
+}

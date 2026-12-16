@@ -1,0 +1,29 @@
+{% extends "_basic.html" %}
+{% import "include/transfer_tables.html" as t %}
+{% block title %}Beldex address · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Beldex address</h2>
+  <p class="mono hash">{{ address }}</p>
+  <p class="small muted">{{ network }} {{ kind }} address</p>
+  <img class="qr" src="/qr/{{ address }}" alt="QR code" width="140" height="140">
+
+  <div class="TitleDivider"></div>
+  <h3>Redeems asking to be paid here</h3>
+  {{ t.redeems_table(redeems) }}
+
+  <div class="note-box small">
+    <strong>This is every transfer that can be found for a Beldex address.</strong>
+    A redeem is listed because the <code>RedeemToNative</code> burn carries the destination
+    address in plaintext on the EVM chain. Nothing else about this address is public:
+    <ul>
+      <li>The <em>release</em> that pays it spends to one-time output keys, so the Beldex chain
+        never names the recipient.</li>
+      <li>A <em>deposit</em> sent from this address cannot be found either — Beldex inputs are
+        private, so no sender is recorded on chain.</li>
+    </ul>
+    To follow a deposit, search its Beldex transaction id instead.
+  </div>
+</div>
+{% endblock %}

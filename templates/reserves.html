@@ -1,0 +1,164 @@
+{% extends "_basic.html" %}
+{% import "include/transfer_tables.html" as t %}
+{% block title %}Reserves · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  {% set b = state.bridge %}
+  <h2>Proof of reserves</h2>
+  <p class="small muted">
+    Every wBDX in existence should be backed by one BDX locked in the bridge gateway. The two
+    numbers are read independently — the gateway balance from <code>bridge_get_reserves</code> on
+    beldexd, the supply from <code>totalSupply()</code> on each contract — so the difference below
+    is a real cross-check, not an accounting identity.
+  </p>
+
+  <div class="myflex">
+    <div class="bel-label">
+      <label>BDX locked</label>
+      <span class="bel-number">{{ b.gateway_balance | bdx(decimals=4) }}</span>
+      <span class="bel-sub mono">{{ state.gateway | ellipsize(12, 10) if state.gateway else '—' }}</span>
+    </div>
+    <div class="bel-label">
+      <label>wBDX supply, all chains</label>
+      <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
+    </div>
+    <div class="bel-label">
+      <label>Difference</label>
+      {% if b.registered %}
+        <span class="bel-number">{{ b.difference | bdx(decimals=4) }}</span>
+        <span class="bel-sub">
+          {% if b.difference > 0 %}in flight: deposits confirmed, mints not yet submitted
+          {% elif b.difference == 0 %}exactly backed
+          {% else %}⚠ unbacked wBDX{% endif %}
+        </span>
+      {% else %}
+        <span class="bel-number">—</span>
+        <span class="bel-sub">no bridge gateway found on this chain</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if b.registered and b.difference < 0 %}
+    <div class="reason" style="background: rgba(197,0,34,0.14); border-left-color: var(--bad-color)">
+      <strong>⚠ More wBDX exists than there is BDX locked.</strong> Under normal operation this
+      cannot happen: a mint is only signed against a confirmed deposit. Treat it as a live
+      discrepancy worth investigating, not a display rounding.
+    </div>
+  {% endif %}
+
+  <h3>Per chain</h3>
+  <table class="Table left">
+    <thead><tr><th>Chain</th><th>Contract</th><th>wBDX supply</th><th>Mint window used</th>
+      <th>Per-tx max</th><th>Paused</th></tr></thead>
+    <tbody>
+    {% for cid, cs in state.chain_state.items() %}
+      <tr>
+        <td>{{ cs.name }} <span class="muted small">({{ cid }})</span></td>
+        <td class="mono small">{{ cs.contract | ellipsize(10, 8) }}</td>
+        {% if cs.error %}
+          <td colspan="4" class="muted">unreachable: {{ cs.error | ellipsize(70, 0) }}</td>
+        {% else %}
+          <td>{{ cs.total_supply | wbdx(decimals=4) }}</td>
+          <td style="min-width:200px">{{ t.meter(cs.minted_this_window, cs.window_mint_cap) }}</td>
+          <td>{{ cs.per_tx_max | wbdx(decimals=0) }}</td>
+          <td>{% if cs.paused %}<span class="pill pill-bad">⏸ paused</span>
+              {% else %}<span class="pill pill-done">✔ live</span>{% endif %}</td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Gateway release window</h3>
+  <div class="panel">
+    {{ t.meter(b.epoch_released, b.release_cap) }}
+    {% if b.window_id is not none %}
+    <p class="small muted">
+      Window {{ b.window_id }}, {{ b.window_blocks }} blocks long (a fixed calendar window, not a
+      rolling one). At most {{ b.release_per_tx_max | bdx(decimals=0) }} may leave the gateway in
+      one withdrawal. When this cap is reached, releases wait for the window to roll over — which
+      is one of the reasons a redeem can sit unpaid with nothing wrong.
+    </p>
+    {% else %}
+    <p class="small muted">No bridge gateway was found on this chain, so there is no release
+      window to report.</p>
+    {% endif %}
+  </div>
+
+  <h3>Bonded backing</h3>
+  <p class="small muted">
+    {% if b.slashable_backing %}
+    What a colluding signing threshold stands to lose: {{ b.committee_threshold }} seats at
+    {{ b.bridge_bond | bdx(decimals=0) }} each = <strong>{{ b.slashable_backing | bdx(decimals=0) }}</strong>.
+    {% else %}
+    The bonded backing is not available: no bridge gateway was found on this chain.
+    {% endif %}
+    Each chain's caps must fit under it — twice the window mint cap, and the contract's own
+    bond backing cap limit. The signers check this at startup and while they run.
+  </p>
+  <table class="Table left">
+    <thead><tr><th>Chain</th><th>2 × window mint cap</th><th>Bond backing cap limit</th>
+      <th>Slashable backing</th><th>Fits</th></tr></thead>
+    <tbody>
+    {% for row in backing %}
+      <tr>
+        <td>{{ row.chain }}</td>
+        <td>{{ row.needed | bdx(decimals=0) }}</td>
+        <td>{{ row.bond_backing_cap_limit | bdx(decimals=0) }}</td>
+        <td>{{ row.backing | bdx(decimals=0) }}</td>
+        <td>{% if row.ok %}<span class="pill pill-done">✔ yes</span>
+            {% else %}<span class="pill pill-bad">✘ over backing</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">No chains configured.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>History</h3>
+  {% if chart %}
+    <div class="chart">
+      <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+           aria-label="Locked BDX and wBDX supply over time">
+        <line class="grid" x1="10" y1="{{ chart.height - 10 }}" x2="{{ chart.width - 10 }}"
+              y2="{{ chart.height - 10 }}"></line>
+        <polyline class="series-locked" points="{{ chart.locked }}"></polyline>
+        <polyline class="series-supply" points="{{ chart.supply }}"></polyline>
+        <text class="axis-label" x="14" y="22">{{ chart.high | bdx(decimals=0) }}</text>
+        <text class="axis-label" x="14" y="{{ chart.height - 16 }}">0</text>
+      </svg>
+    </div>
+    <div class="legend">
+      <span class="key"><span class="swatch locked"></span> BDX locked in the gateway</span>
+      <span class="key"><span class="swatch supply"></span> wBDX supply, all chains</span>
+      <span class="muted">{{ chart.from | format_datetime }} → {{ chart.to | format_datetime }}</span>
+    </div>
+  {% else %}
+    <p class="muted small">Not enough samples yet. The indexer records one every
+      {{ config.reserve_snapshot_interval }} seconds.</p>
+  {% endif %}
+
+  <h4>Samples</h4>
+  <table class="Table left">
+    <thead><tr><th>When</th><th>Beldex height</th><th>BDX locked</th><th>wBDX supply</th>
+      <th>Difference</th></tr></thead>
+    <tbody>
+    {% for s in snapshots | reverse %}
+      {% set supply = (s.supply | fromjson).values() | sum %}
+      <tr>
+        <td>{{ s.timestamp | format_datetime }}</td>
+        <td>{{ s.height }}</td>
+        <td>{{ s.gateway_balance | bdx(decimals=4) }}</td>
+        <td>{{ supply | bdx(decimals=4) }}</td>
+        <td>{{ (s.gateway_balance - supply) | bdx(decimals=4) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="empty">No samples recorded yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <p class="small"><a href="/api/reserves">JSON</a></p>
+</div>
+{% endblock %}

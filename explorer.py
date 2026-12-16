@@ -1,0 +1,722 @@
+#!/usr/bin/env python3
+"""The Beldex bridge explorer: a public view of BDX ↔ wBDX transfers.
+
+Sister site to the Beldex blockchain explorer, and built the same way: Flask, Jinja2
+templates, one stylesheet, no JS framework.  It differs in one way that matters.  The
+blockchain explorer is stateless, because every page it draws is one beldexd call away.
+A transfer is not: joining a Beldex deposit to the mint it caused means holding history
+from two chains at once, so this one reads an index that `indexer.py` keeps.  Anything
+that can be read live -- caps, the committee, whether the contract is paused -- still is,
+so a page never shows a stale answer where a fresh one was available.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from io import BytesIO
+
+import flask
+import qrcode
+from werkzeug.routing import BaseConverter
+
+import beldex_rpc
+import config
+import db
+import evm
+import fmt
+import matching
+
+try:
+    import local_config  # noqa: F401  -- optional operator overrides
+except ModuleNotFoundError:
+    pass
+
+
+app = flask.Flask(__name__)
+app.jinja_options['extensions'] = ['jinja2.ext.loopcontrols']
+
+
+class Hex64Converter(BaseConverter):
+    regex = '[0-9a-fA-F]{64}'
+
+
+class EvmTxConverter(BaseConverter):
+    regex = '0[xX][0-9a-fA-F]{64}'
+
+
+class EvmAddrConverter(BaseConverter):
+    regex = '0[xX][0-9a-fA-F]{40}'
+
+
+app.url_map.converters['hex64'] = Hex64Converter
+app.url_map.converters['evmtx'] = EvmTxConverter
+app.url_map.converters['evmaddr'] = EvmAddrConverter
+
+
+def git_revision():
+    try:
+        r = subprocess.run(['git', '-C', os.path.dirname(os.path.abspath(__file__)),
+                            'rev-parse', '--short=9', 'HEAD'],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=5)
+        if r.returncode == 0:
+            return r.stdout.strip()
+    except Exception:               # noqa: BLE001 -- not a git checkout, or no git
+        pass
+    return '(unknown)'
+
+
+GIT_REV = git_revision()
+
+
+# --- template plumbing -----------------------------------------------------------------
+
+for name, func in (
+        ('bdx', fmt.bdx), ('wbdx', fmt.wbdx), ('si', fmt.si), ('ago', fmt.ago),
+        ('reltime', fmt.reltime), ('format_datetime', fmt.format_datetime),
+        ('from_timestamp', fmt.from_timestamp), ('ellipsize', fmt.ellipsize),
+        ('hex0x', fmt.hex0x), ('percent', fmt.percent),
+        ('fromjson', json.loads)):
+    app.add_template_filter(func, name)
+
+
+@app.after_request
+def add_global_headers(response):
+    for k, v in {'Cache-Control': 'no-store',
+                 'Access-Control-Allow-Origin': '*'}.items():
+        response.headers.setdefault(k, v)
+    return response
+
+
+@app.context_processor
+def template_globals():
+    now = datetime.now(timezone.utc)
+    return {
+        'config': {x: getattr(config, x) for x in dir(config) if not x.startswith('__')},
+        'server': {'datetime': now, 'timestamp': now.timestamp(), 'revision': GIT_REV},
+        'fmt': fmt,
+    }
+
+
+@app.route('/style.css')
+def css():
+    return flask.send_from_directory('static', 'style.css')
+
+
+# --- shared state ------------------------------------------------------------------------
+
+_chains = None
+_gateway = None
+
+
+def chains():
+    """The configured EVM chains, built once."""
+    global _chains
+    if _chains is None:
+        _chains = {int(c['chain_id']): evm.Chain(c) for c in config.evm_chains}
+    return _chains
+
+
+def chain(chain_id):
+    return chains().get(int(chain_id))
+
+
+def chain_cfg(chain_id):
+    """A chain's config as a plain dict, with a usable name even for an unknown chain.
+
+    An unknown chain id can only come out of the index, which means the configuration
+    changed under a row that is already there.  Showing the id is better than a 500.
+    """
+    c = chain(chain_id)
+    if c is not None:
+        return c.cfg
+    return {'chain_id': int(chain_id), 'name': 'chain {}'.format(chain_id),
+            'confirmations': 12}
+
+
+def gateway():
+    """The bridge gateway's address: configured, or discovered once at startup."""
+    global _gateway
+    if _gateway is None:
+        if config.gateway:
+            _gateway = config.gateway
+        else:
+            found, _count = beldex_rpc.find_bridge_gateway()
+            _gateway = found
+    return _gateway
+
+
+def index_db():
+    return db.readonly(config.database)
+
+
+def live_state(fresh=False):
+    """Everything a page needs about the bridge right now.
+
+    The daemon calls are fired first and collected after the EVM reads, so the two sides
+    overlap.  The EVM reads are not futures -- web3 is synchronous -- but they are only
+    a handful of `eth_call`s and they are cached for a few seconds below.
+    """
+    gw = gateway()
+    seconds = 0 if fresh else 5
+    info_f = beldex_rpc.get_info(cache_seconds=1 if not fresh else 0)
+    reserves_f = beldex_rpc.bridge_get_reserves(gw, cache_seconds=seconds) if gw else None
+    gwinfo_f = beldex_rpc.get_gateway_info(gw, cache_seconds=seconds) if gw else None
+
+    chain_state = {}
+    for cid, c in chains().items():
+        try:
+            chain_state[cid] = _cached_chain_state(c, fresh)
+        except Exception as e:      # noqa: BLE001 -- an unreachable chain must not 500
+            chain_state[cid] = {'chain_id': cid, 'name': c.name,
+                                'contract': c.address, 'error': str(e)}
+
+    info = info_f.get() or {}
+    reserves = reserves_f.get() if reserves_f else None
+    gwinfo = gwinfo_f.get() if gwinfo_f else None
+    bridge = matching.bridge_status(reserves, gwinfo, chain_state)
+    frontier, frontier_source = matching.beldex_frontier(
+        info, config.beldex_fallback_confirmations)
+    return {
+        'info': info,
+        'tip': int(info.get('height', 0)) - 1 if info else None,
+        'frontier': frontier,
+        'frontier_source': frontier_source,
+        'reserves': reserves,
+        'gateway_info': gwinfo,
+        'gateway': gw,
+        'chain_state': chain_state,
+        'bridge': bridge,
+    }
+
+
+_chain_state_cache = {}
+
+
+def _cached_chain_state(c, fresh=False):
+    """A chain's contract state, re-read at most every few seconds.
+
+    Each read is a dozen `eth_call`s; doing that per page view would hammer a public
+    endpoint for numbers that change on the scale of minutes.
+    """
+    import time
+    now = time.time()
+    hit = _chain_state_cache.get(c.chain_id)
+    if hit and not fresh and now - hit[0] < 5:
+        return hit[1]
+    state = c.read_state()
+    _chain_state_cache[c.chain_id] = (now, state)
+    return state
+
+
+def transfer_rows(deposits, redeems, state):
+    """Deposits and redeems with their state worked out, ready for a table."""
+    out_dep, out_red = [], []
+    for d in deposits:
+        row = dict(d)
+        row['status'] = matching.deposit_state(
+            d, frontier=state['frontier'], tip=state['tip'], bridge=state['bridge'])
+        out_dep.append(row)
+    for r in redeems:
+        row = dict(r)
+        cfg = chain_cfg(r['chain_id'])
+        c = chain(r['chain_id'])
+        tip = None
+        if c is not None:
+            try:
+                tip = c.tip()
+            except Exception:       # noqa: BLE001
+                tip = None
+        row['chain'] = cfg
+        row['status'] = matching.redeem_state(
+            r, chain=cfg, tip=tip, bridge=state['bridge'])
+        out_red.append(row)
+    return out_dep, out_red
+
+
+# --- pages ---------------------------------------------------------------------------
+
+@app.route('/')
+@app.route('/autorefresh/<int:refresh>')
+@app.route('/page/<int:page>')
+def home(refresh=None, page=0):
+    state = live_state()
+    conn = index_db()
+    per_page = config.transfers_per_page
+    deposits = db.recent_deposits(conn, per_page, page * per_page)
+    redeems = db.recent_redeems(conn, per_page, page * per_page)
+    deposits, redeems = transfer_rows(deposits, redeems, state)
+
+    committee = beldex_rpc.bridge_get_committee().get() or {}
+    cursors = {c['source']: c for c in db.all_cursors(conn)}
+
+    return flask.render_template(
+        'index.html', refresh=refresh, page=page, state=state,
+        deposits=deposits, redeems=redeems, committee=committee,
+        cursors=cursors, counts=db.counts(conn),
+        backing=matching.backing_check(state['bridge'], state['chain_state']))
+
+
+@app.route('/search')
+def search():
+    """One box for every id a user might have.
+
+    Each kind of id goes to exactly one page, so there is no guessing and no "did you
+    mean".  A Beldex *sender* cannot be looked up at all -- Beldex inputs are private --
+    and neither can a release *recipient*, because a release pays one-time output keys;
+    the search page says both plainly rather than returning nothing and letting the user
+    wonder.
+    """
+    value = (flask.request.args.get('value') or '').strip()
+    state = live_state()
+
+    if not value:
+        return flask.render_template('search.html', state=state, value=value)
+
+    if fmt.is_evm_address(value):
+        return flask.redirect(flask.url_for('address', address=value.lower()), code=302)
+
+    conn = index_db()
+
+    if fmt.is_evm_tx(value):
+        tx = fmt.hex0x(value)
+        # An EVM transaction can hold a mint, a redeem, or neither.
+        redeems = db.redeem(conn, tx)
+        if redeems:
+            r = redeems[0]
+            return flask.redirect(flask.url_for(
+                'redeem_page', chain_id=r['chain_id'], evm_txid=tx,
+                log_index=r['log_index']), code=302)
+        mints = db.mints_by_tx(conn, tx)
+        if mints:
+            m = mints[0]
+            return flask.redirect(flask.url_for(
+                'deposit_page', txid=m['beldex_txid'],
+                out_index=m['output_index']), code=302)
+
+    if fmt.is_beldex_txid(value):
+        txid = value.lower()
+        if db.deposit(conn, txid):
+            return flask.redirect(flask.url_for('deposit_page', txid=txid), code=302)
+        if db.withdrawal(conn, txid):
+            return flask.redirect(flask.url_for('release_page', txid=txid), code=302)
+
+    if fmt.is_beldex_address(value):
+        if fmt.is_gateway_address(value):
+            return flask.redirect(flask.url_for('reserves'), code=302)
+        return flask.redirect(flask.url_for('beldex_address', address=value), code=302)
+
+    return flask.render_template('not_found.html', state=state, value=value,
+                                 kind=_describe_query(value)), 404
+
+
+def _describe_query(value):
+    """What the user most likely typed, so the not-found page can say something useful."""
+    if fmt.is_evm_tx(value):
+        return 'evm_tx'
+    if fmt.is_evm_address(value):
+        return 'evm_address'
+    if fmt.is_beldex_txid(value):
+        return 'beldex_txid'
+    if fmt.is_beldex_address(value):
+        return 'beldex_address'
+    return 'unknown'
+
+
+@app.route('/deposit/<hex64:txid>')
+@app.route('/deposit/<hex64:txid>/<int:out_index>')
+@app.route('/deposit/<hex64:txid>/<int:out_index>/<int:raw>')
+def deposit_page(txid, out_index=None, raw=0):
+    """A deposit → mint transfer.
+
+    Without an output index this shows every gateway output of the transaction: one
+    Beldex tx may pay the gateway several times and each is a separate transfer, with
+    its own mint and its own state.
+    """
+    txid = txid.lower()
+    state = live_state()
+    conn = index_db()
+    rows = db.deposit(conn, txid, out_index)
+    if not rows:
+        # No deposit row -- but a mint may name this txid anyway, when the Beldex side of
+        # the index has not reached that height.  Showing the mint is more honest than a
+        # "not found" page for a transfer that plainly happened.
+        rows = [db.mint_as_transfer(m) for m in db.mints_for_deposit(conn, txid, out_index)]
+    if not rows:
+        return flask.render_template('not_found.html', state=state, value=txid,
+                                     kind='beldex_txid'), 404
+
+    transfers = []
+    for d in rows:
+        t = dict(d)
+        t['status'] = matching.deposit_state(
+            d, frontier=state['frontier'], tip=state['tip'], bridge=state['bridge'])
+        t['chain'] = chain_cfg(d['mint_chain_id']) if d['mint_chain_id'] else None
+        transfers.append(t)
+
+    return flask.render_template('deposit.html', state=state, txid=txid,
+                                 transfers=transfers, raw=raw)
+
+
+@app.route('/redeem/<evmtx:evm_txid>')
+@app.route('/redeem/<evmtx:evm_txid>/<int:log_index>')
+@app.route('/redeem/<int:chain_id>/<evmtx:evm_txid>/<int:log_index>')
+@app.route('/redeem/<int:chain_id>/<evmtx:evm_txid>/<int:log_index>/<int:raw>')
+def redeem_page(evm_txid, log_index=None, chain_id=None, raw=0):
+    """A redeem → release transfer.
+
+    The chain id is part of the canonical URL because a transaction hash only identifies
+    a burn once you know which chain it was on; the shorter forms are accepted and
+    resolved from the index, since in practice hashes do not collide across chains.
+    """
+    evm_txid = fmt.hex0x(evm_txid)
+    state = live_state()
+    conn = index_db()
+    rows = db.redeem(conn, evm_txid, log_index, chain_id)
+    if not rows:
+        return flask.render_template('not_found.html', state=state, value=evm_txid,
+                                     kind='evm_tx'), 404
+
+    gw = gateway()
+    # Ask the daemon directly whether each burn was discharged.  Our index only knows
+    # what it has scanned; the daemon knows the whole chain, so its answer is the one to
+    # show when the two differ.
+    answered = {}
+    if gw:
+        refs = [(r['chain_id'], fmt.bare_hex(r['tx_hash']), r['log_index']) for r in rows]
+        reply = beldex_rpc.release_ref_status(gw, refs).get()
+        if reply and 'discharged' in reply:
+            for ref, ok in zip(refs, reply['discharged']):
+                answered[(ref[0], ref[2])] = ok
+
+    transfers = []
+    for r in rows:
+        cfg = chain_cfg(r['chain_id'])
+        c = chain(r['chain_id'])
+        tip = None
+        if c is not None:
+            try:
+                tip = c.tip()
+            except Exception:       # noqa: BLE001
+                tip = None
+        t = dict(r)
+        t['chain'] = cfg
+        t['status'] = matching.redeem_state(
+            r, chain=cfg, tip=tip, bridge=state['bridge'],
+            released=answered.get((r['chain_id'], r['log_index'])))
+        t['fee'] = (state['chain_state'].get(r['chain_id']) or {}).get('redemption_fee')
+        t['payout'] = (r['amount'] - t['fee']) if t['fee'] is not None else None
+        transfers.append(t)
+
+    return flask.render_template('redeem.html', state=state, evm_txid=evm_txid,
+                                 transfers=transfers, raw=raw)
+
+
+@app.route('/release/<hex64:txid>')
+@app.route('/release/<hex64:txid>/<int:raw>')
+def release_page(txid, raw=0):
+    """A gateway withdrawal, by its Beldex txid: the release side of a redeem."""
+    txid = txid.lower()
+    state = live_state()
+    conn = index_db()
+    rows = db.release_by_txid(conn, txid)
+    w = db.withdrawal(conn, txid)
+    if not rows and not w:
+        return flask.render_template('not_found.html', state=state, value=txid,
+                                     kind='beldex_txid'), 404
+    transfers = []
+    for r in rows:
+        cfg = chain_cfg(r['chain_id'])
+        t = dict(r)
+        t['chain'] = cfg
+        t['status'] = matching.redeem_state(r, chain=cfg, tip=None,
+                                            bridge=state['bridge'], released=True)
+        transfers.append(t)
+    return flask.render_template('release.html', state=state, txid=txid,
+                                 withdrawal=w, transfers=transfers, raw=raw)
+
+
+@app.route('/address/<evmaddr:address>')
+@app.route('/address/<evmaddr:address>/<int:raw>')
+def address(address, raw=0):
+    """An EVM address: its mints, its redeems, and its wBDX balance now."""
+    address = address.lower()
+    state = live_state()
+    conn = index_db()
+    mints = db.mints_to(conn, address)
+    redeems = db.redeems_from(conn, address)
+    mints, redeems = transfer_rows(mints, redeems, state)
+
+    balances = {}
+    for cid, c in chains().items():
+        balances[cid] = {'chain': c.cfg, 'balance': c.balance_of(address)}
+
+    return flask.render_template('address.html', state=state, address=address,
+                                 mints=mints, redeems=redeems, balances=balances,
+                                 raw=raw)
+
+
+@app.route('/beldex-address/<string:address>')
+def beldex_address(address):
+    """A Beldex address: the redeems asking to be paid to it.
+
+    Only redeems.  A release pays one-time output keys, so the Beldex chain never names
+    the recipient; the address is public solely because `RedeemToNative` carries it in
+    plaintext.  Deposits *from* this address cannot be found either, because Beldex
+    inputs are private.  The page says so.
+    """
+    state = live_state()
+    parsed_network, parsed_kind = fmt.beldex_address_kind(address)
+    if parsed_network is None:
+        return flask.render_template('not_found.html', state=state, value=address,
+                                     kind='unknown'), 404
+    conn = index_db()
+    redeems = db.redeems_to_beldex(conn, address)
+    _, redeems = transfer_rows([], redeems, state)
+    return flask.render_template('beldex_address.html', state=state, address=address,
+                                 network=parsed_network, kind=parsed_kind,
+                                 redeems=redeems)
+
+
+@app.route('/reserves')
+@app.route('/reserves/<int:raw>')
+def reserves(raw=0):
+    state = live_state()
+    conn = index_db()
+    snapshots = db.reserve_snapshots(conn)
+    return flask.render_template(
+        'reserves.html', state=state, snapshots=snapshots, raw=raw,
+        backing=matching.backing_check(state['bridge'], state['chain_state']),
+        chart=_reserve_chart(snapshots))
+
+
+def _reserve_chart(snapshots):
+    """An inline SVG of locked BDX against wBDX supply.
+
+    Drawn server-side rather than with a chart library, because the rest of the site has
+    no JavaScript and a reserve chart is not worth introducing one for.
+    """
+    if len(snapshots) < 2:
+        return None
+    points = []
+    for s in snapshots:
+        supply = sum(json.loads(s['supply']).values())
+        points.append((s['timestamp'], s['gateway_balance'], supply))
+
+    t0, t1 = points[0][0], points[-1][0]
+    span = max(1, t1 - t0)
+    high = max(max(p[1], p[2]) for p in points) or 1
+    width, height, pad = 1100, 220, 10
+
+    def xy(t, v):
+        x = pad + (width - 2 * pad) * (t - t0) / span
+        y = height - pad - (height - 2 * pad) * v / high
+        return '{:.1f},{:.1f}'.format(x, y)
+
+    return {
+        'width': width, 'height': height,
+        'locked': ' '.join(xy(t, b) for t, b, _ in points),
+        'supply': ' '.join(xy(t, s) for t, _, s in points),
+        'high': high, 'from': t0, 'to': t1,
+    }
+
+
+@app.route('/committee')
+@app.route('/committee/<int:raw>')
+def committee(raw=0):
+    state = live_state()
+    committee_f = beldex_rpc.bridge_get_committee(cache_seconds=10)
+    seats_f = beldex_rpc.bridge_get_seats(cache_seconds=10)
+    standby_f = beldex_rpc.bridge_get_standby(cache_seconds=10)
+    conn = index_db()
+    rotations = [e for e in db.contract_events(conn, limit=200)
+                 if e['name'] in ('Rotated', 'RotationProposed', 'RotationVetoed',
+                                  'StandbySet', 'StandbyTakeoverStarted',
+                                  'StandbyTakeoverCompleted', 'StandbyTakeoverCancelled',
+                                  'BreakGlassSignerSet')]
+    return flask.render_template(
+        'committee.html', state=state, committee=committee_f.get() or {},
+        seats=seats_f.get() or {}, standby=standby_f.get() or {},
+        rotations=rotations, raw=raw)
+
+
+@app.route('/events')
+@app.route('/events/page/<int:page>')
+def events(page=0):
+    state = live_state()
+    conn = index_db()
+    per_page = 100
+    contract = db.contract_events(conn, per_page, page * per_page)
+    gateway_evs = db.gateway_events(conn, per_page, page * per_page)
+    for e in contract:
+        e['chain'] = chain_cfg(e['chain_id'])
+        e['description'] = evm.EVENT_DESCRIPTIONS.get(e['name'], e['name'])
+        e['alarming'] = e['name'] in evm.ALARMING_EVENTS
+    return flask.render_template('events.html', state=state, contract=contract,
+                                 gateway_events=gateway_evs, page=page)
+
+
+@app.route('/qr/<string:address>')
+def qr(address):
+    """A QR code for a Beldex or EVM address, as the blockchain explorer does."""
+    if not (fmt.is_beldex_address(address) or fmt.is_evm_address(address)):
+        flask.abort(404)
+    img = qrcode.make(address, border=2)
+    buf = BytesIO()
+    img.save(buf, format='PNG')
+    return flask.Response(buf.getvalue(), mimetype='image/png')
+
+
+# --- JSON API ---------------------------------------------------------------------------
+#
+# The same data the pages show.  Amounts stay in atomic units: a JSON consumer wants the
+# exact integer, and 1e-9 rounding is the sort of thing that goes unnoticed until it is
+# summed over a reserve.
+
+def _json(data, status=200):
+    return flask.Response(json.dumps(data, indent=1, default=str) + '\n',
+                          status=status, mimetype='application/json')
+
+
+@app.route('/api/status')
+def api_status():
+    state = live_state()
+    conn = index_db()
+    return _json({
+        'network': state['info'].get('nettype'),
+        'beldex_height': state['tip'],
+        'beldex_frontier': state['frontier'],
+        'beldex_frontier_source': state['frontier_source'],
+        'gateway': state['gateway'],
+        'bridge': state['bridge'],
+        'chains': state['chain_state'],
+        'index': {'counts': db.counts(conn),
+                  'cursors': [dict(c) for c in db.all_cursors(conn)]},
+    })
+
+
+@app.route('/api/reserves')
+def api_reserves():
+    state = live_state()
+    b = state['bridge']
+    return _json({
+        'gateway': state['gateway'],
+        'gateway_balance': b['gateway_balance'],
+        'wbdx_supply': b['supply'],
+        'wbdx_supply_total': b['total_supply'],
+        'difference': b['difference'],
+        'release_window': {
+            'window_id': b['window_id'],
+            'window_blocks': b['window_blocks'],
+            'released': b['epoch_released'],
+            'cap': b['release_cap'],
+            'per_tx_max': b['release_per_tx_max'],
+        },
+        'backing': matching.backing_check(b, state['chain_state']),
+    })
+
+
+@app.route('/api/committee')
+def api_committee():
+    return _json({
+        'committee': beldex_rpc.bridge_get_committee().get(),
+        'seats': beldex_rpc.bridge_get_seats().get(),
+        'standby': beldex_rpc.bridge_get_standby().get(),
+    })
+
+
+@app.route('/api/transfer/deposit/<hex64:txid>')
+@app.route('/api/transfer/deposit/<hex64:txid>/<int:out_index>')
+def api_deposit(txid, out_index=None):
+    state = live_state()
+    conn = index_db()
+    txid = txid.lower()
+    rows = db.deposit(conn, txid, out_index)
+    if not rows:
+        rows = [db.mint_as_transfer(m) for m in db.mints_for_deposit(conn, txid, out_index)]
+    if not rows:
+        return _json({'error': 'no such deposit'}, 404)
+    out = []
+    for d in rows:
+        item = dict(d)
+        item['status'] = matching.deposit_state(
+            d, frontier=state['frontier'], tip=state['tip'], bridge=state['bridge'])
+        out.append(item)
+    return _json({'deposits': out})
+
+
+@app.route('/api/transfer/redeem/<evmtx:evm_txid>')
+@app.route('/api/transfer/redeem/<evmtx:evm_txid>/<int:log_index>')
+def api_redeem(evm_txid, log_index=None):
+    state = live_state()
+    rows = db.redeem(index_db(), fmt.hex0x(evm_txid), log_index)
+    if not rows:
+        return _json({'error': 'no such redeem'}, 404)
+    out = []
+    for r in rows:
+        cfg = chain_cfg(r['chain_id'])
+        item = dict(r)
+        item['status'] = matching.redeem_state(r, chain=cfg, tip=None,
+                                               bridge=state['bridge'])
+        out.append(item)
+    return _json({'redeems': out})
+
+
+@app.route('/api/address/<evmaddr:address>')
+def api_address(address):
+    address = address.lower()
+    conn = index_db()
+    balances = {}
+    for cid, c in chains().items():
+        balances[cid] = c.balance_of(address)
+    return _json({
+        'address': address,
+        'wbdx_balance': balances,
+        'mints': [dict(r) for r in db.mints_to(conn, address)],
+        'redeems': [dict(r) for r in db.redeems_from(conn, address)],
+    })
+
+
+@app.route('/api/events')
+def api_events():
+    return _json({'events': db.contract_events(index_db(), 200)})
+
+
+@app.route('/api/transfers')
+def api_transfers():
+    conn = index_db()
+    n = min(int(flask.request.args.get('limit', 50)), config.max_transfers_per_page)
+    return _json({
+        'deposits': [dict(r) for r in db.recent_deposits(conn, n)],
+        'redeems': [dict(r) for r in db.recent_redeems(conn, n)],
+    })
+
+
+@app.errorhandler(404)
+def not_found(e):                   # noqa: ARG001
+    if flask.request.path.startswith('/api/'):
+        return _json({'error': 'not found'}, 404)
+    try:
+        state = live_state()
+    except Exception:               # noqa: BLE001 -- 404 must work with beldexd down
+        state = {'info': {}, 'bridge': {}, 'chain_state': {}}
+    return flask.render_template('not_found.html', state=state,
+                                 value=flask.request.path, kind='unknown'), 404
+
+
+if __name__ == '__main__':
+    # Development only; production runs under uwsgi (see contrib/).
+    import argparse
+    p = argparse.ArgumentParser()
+    p.add_argument('--network', choices=('mainnet', 'testnet', 'devnet'))
+    p.add_argument('--host', default='127.0.0.1')
+    p.add_argument('--port', type=int, default=5000)
+    p.add_argument('--debug', action='store_true')
+    args = p.parse_args()
+    if args.network:
+        import importlib
+        importlib.import_module('networks.' + args.network)
+    app.run(host=args.host, port=args.port, debug=args.debug)
+    sys.exit(0)

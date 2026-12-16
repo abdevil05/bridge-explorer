@@ -1,0 +1,96 @@
+{% extends "_basic.html" %}
+{% import "include/transfer_tables.html" as t %}
+{% block title %}Deposit · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Deposit → mint</h2>
+  <p class="mono hash">{{ txid }}</p>
+  {% if transfers | length > 1 %}
+    <p class="small muted">This transaction paid the bridge gateway {{ transfers | length }} times.
+      Each gateway output is its own transfer, with its own mint.</p>
+  {% endif %}
+
+  {% for d in transfers %}
+  <div class="panel">
+    <h3>Output #{{ d.out_index }} —
+      {% if d.amount is not none %}{{ d.amount | bdx }}{% else %}{{ d.mint_amount | wbdx }}{% endif %}
+      {{ t.status_pill(d.status) }}</h3>
+
+    {% if d.height is none %}
+      <div class="note-box">
+        <strong>Only the EVM half of this transfer is indexed.</strong> The mint below names this
+        Beldex transaction, so the deposit happened and the contract will not mint it again — but
+        the Beldex side of the index has not reached that block, so the deposit's own amount,
+        height and memo are not shown here.
+      </div>
+    {% endif %}
+
+    {{ t.timeline(d.status) }}
+
+    {% if d.status.reason %}
+      <div class="reason"><strong>Waiting:</strong> {{ d.status.reason }}</div>
+    {% endif %}
+
+    <table class="Table metadata left">
+      <tr><td class="key">Beldex transaction</td>
+          <td>{{ t.beldex_tx(d.txid, d.txid) }}</td></tr>
+      <tr><td class="key">Gateway output</td><td>#{{ d.out_index }}</td></tr>
+      <tr><td class="key">Amount</td>
+          <td>{% if d.amount is not none %}{{ d.amount | bdx }}
+              {% else %}<span class="muted">not indexed</span>{% endif %}</td></tr>
+      <tr><td class="key">Beldex block</td>
+          <td>{% if d.height is not none %}{{ d.height }}
+                {% if d.status.confirmations %}<span class="muted small">({{ d.status.confirmations }} confirmations)</span>{% endif %}
+              {% else %}<span class="muted">not indexed</span>{% endif %}
+          </td></tr>
+      <tr><td class="key">Seen</td>
+          <td>{{ d.timestamp | format_datetime if d.timestamp else 'unknown' }}
+            {% if d.timestamp %}<span class="muted small">({{ d.timestamp | ago }} ago)</span>{% endif %}</td></tr>
+      <tr><td class="key">Routing memo</td>
+          <td>
+            {% if d.has_memo is none %}
+              <span class="muted">not indexed</span>
+            {% elif d.has_memo %}
+              <span class="pill pill-unknown">🔒 encrypted</span>
+              <span class="small muted">The memo names the EVM chain and address to mint to. It is
+                encrypted to the gateway's key, so this explorer cannot read it; the destination
+                becomes public when the mint lands.</span>
+            {% else %}
+              <span class="muted">none</span>
+              <span class="small muted">A gateway payment with no memo names no destination:
+                it is a plain deposit, not a bridge transfer.</span>
+            {% endif %}
+          </td></tr>
+      {% if d.mint_tx_hash %}
+      <tr><td class="key">Minted on</td><td>{{ d.chain.name if d.chain else d.mint_chain_id }}</td></tr>
+      <tr><td class="key">Mint transaction</td>
+          <td>{{ t.evm_tx(d.chain, d.mint_tx_hash, d.mint_tx_hash) }}
+              <span class="muted small">log {{ d.mint_log_index }}, block {{ d.mint_block }}</span></td></tr>
+      <tr><td class="key">Minted to</td><td>{{ t.evm_addr(d.chain, d.mint_to) }}</td></tr>
+      <tr><td class="key">Minted amount</td>
+          <td>{{ d.mint_amount | wbdx }}
+            {% if d.amount is not none and d.mint_amount != d.amount %}
+              <span class="pill pill-bad">⚠ differs from the deposit</span>
+            {% endif %}
+          </td></tr>
+      <tr><td class="key">Minted at</td>
+          <td>{{ d.mint_timestamp | format_datetime if d.mint_timestamp else 'unknown' }}</td></tr>
+      {% endif %}
+    </table>
+
+    {% if raw %}
+      <div class="syntax-highlight"><pre>{{ d | tojson(indent=2) }}</pre></div>
+    {% else %}
+      <p class="small"><a href="/deposit/{{ d.txid }}/{{ d.out_index }}/1">Raw details</a></p>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="note-box small">
+    <strong>What cannot be shown.</strong> Who sent this deposit is not public: Beldex inputs are
+    private, so no sender address exists on chain to look up. The explorer shows the gateway
+    output, which is plaintext, and the mint it caused.
+  </div>
+</div>
+{% endblock %}

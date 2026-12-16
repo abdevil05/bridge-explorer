@@ -1,0 +1,57 @@
+{% extends "_basic.html" %}
+{% import "include/transfer_tables.html" as t %}
+{% block title %}Release · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Gateway withdrawal (release)</h2>
+  <p class="mono hash">{{ txid }}</p>
+
+  <div class="panel">
+    <table class="Table metadata left">
+      <tr><td class="key">Beldex transaction</td><td>{{ t.beldex_tx(txid, txid) }}</td></tr>
+      <tr><td class="key">Block</td><td>{{ withdrawal.height }}</td></tr>
+      <tr><td class="key">Spent from the gateway</td><td>{{ withdrawal.amount_in | bdx }}</td></tr>
+      <tr><td class="key">Transaction fee</td><td>{{ withdrawal.fee | bdx }}</td></tr>
+      <tr><td class="key">Discharges</td>
+        <td>
+          {% if withdrawal.ref_evm_txid %}
+            chain {{ withdrawal.ref_chain_id }},
+            <a class="mono" href="/redeem/{{ withdrawal.ref_chain_id }}/{{ withdrawal.ref_evm_txid }}/{{ withdrawal.ref_log_index }}">{{ withdrawal.ref_evm_txid | ellipsize(14, 8) }}</a>
+            log {{ withdrawal.ref_log_index }}
+          {% else %}
+            <span class="muted">no release reference</span>
+            <span class="small muted">— this withdrawal names no EVM burn, so it is not a bridge release.</span>
+          {% endif %}
+        </td></tr>
+      <tr><td class="key">When</td>
+          <td>{{ withdrawal.timestamp | format_datetime if withdrawal.timestamp else 'unknown' }}</td></tr>
+    </table>
+  </div>
+
+  {% for r in transfers %}
+  <div class="panel">
+    <h3>Paid this redeem</h3>
+    <table class="Table metadata left">
+      <tr><td class="key">Burn</td>
+          <td>{{ t.evm_tx(r.chain, r.tx_hash, r.tx_hash) }} log {{ r.log_index }}</td></tr>
+      <tr><td class="key">wBDX burned</td><td>{{ r.amount | wbdx }}</td></tr>
+      <tr><td class="key">Burned by</td><td>{{ t.evm_addr(r.chain, r.from_addr) }}</td></tr>
+      <tr><td class="key">Paid to</td>
+          <td><a class="mono hash" href="/beldex-address/{{ r.beldex_addr }}">{{ r.beldex_addr }}</a></td></tr>
+    </table>
+  </div>
+  {% endfor %}
+
+  {% if raw %}
+    <div class="syntax-highlight"><pre>{{ withdrawal | tojson(indent=2) }}</pre></div>
+  {% else %}
+    <p class="small"><a href="/release/{{ txid }}/1">Raw details</a></p>
+  {% endif %}
+
+  <div class="note-box small">
+    The recipient is not shown here because the Beldex chain does not record it: a release spends
+    to one-time output keys. The destination address comes from the EVM burn above.
+  </div>
+</div>
+{% endblock %}

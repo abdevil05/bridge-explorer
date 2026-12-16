@@ -1,0 +1,76 @@
+{# Base template: header, navigation, the network strip, and the footer. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %}Beldex Bridge{{
+      ' TESTNET' if state.info and state.info.nettype == 'testnet'
+      else ' DEVNET' if state.info and state.info.nettype == 'devnet' else '' }} Explorer</title>
+  <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='style.css') }}">
+  {% if refresh %}<meta http-equiv="refresh" content="{{refresh}}">{% endif %}
+</head>
+<body>
+
+<div id="header" class="Wrapper">
+  <div id="header-content">
+    <h1 class="Header">
+      <a href="/"><img src="{{ url_for('static', filename='logo.svg') }}" alt="Beldex"></a>
+      <span class="sitename">Bridge Explorer</span>
+    </h1>
+    <form action="/search" method="get" class="top-search">
+      <input type="text" name="value" value="{{ value or '' }}"
+             placeholder="Beldex txid, EVM tx hash, EVM address or Beldex address">
+      <input type="submit" class="PageButton" value="Search">
+    </form>
+  </div>
+
+  <div class="small muted" style="margin-bottom:8px">
+    {% set b = state.bridge %}
+    ◈ {{ (state.info.nettype or 'unknown') | capitalize }}
+    {% if state.tip is not none %}| Beldex height {{ state.tip }}{% endif %}
+    {% for cid, cs in (state.chain_state or {}).items() %}
+      | {{ cs.name }}{% if cs.error %} unreachable{% elif cs.total_supply is defined %}
+        {{ cs.total_supply | wbdx(decimals=2) }}{% endif %}
+    {% endfor %}
+    {% if b and b.state_label %}| <span class="pill pill-{{ 'done' if b.state == 'active' else 'bad' if b.state in ('paused','frozen') else 'waiting' }}">{{ b.state_label }}</span>{% endif %}
+  </div>
+
+  <nav class="mainnav">
+    <span class="beldex-border{{ ' here' if request.endpoint == 'home' }}"><a href="/">Overview</a></span>
+    <span class="beldex-border{{ ' here' if request.endpoint == 'reserves' }}"><a href="/reserves">Reserves</a></span>
+    <span class="beldex-border{{ ' here' if request.endpoint == 'committee' }}"><a href="/committee">Committee</a></span>
+    <span class="beldex-border{{ ' here' if request.endpoint == 'events' }}"><a href="/events">Events</a></span>
+    {% if config.beldex_explorer_url %}
+      <span class="beldex-border"><a href="{{ config.beldex_explorer_url }}">Blockchain explorer</a></span>
+    {% endif %}
+    {% if config.autorefresh_option and request.endpoint == 'home' %}
+      <span class="beldex-border">
+        {% if refresh %}<a href="/">Autorefresh is ON ({{refresh}}s)</a>
+        {% else %}<a href="/autorefresh/15">Autorefresh is OFF</a>{% endif %}
+      </span>
+    {% endif %}
+    {% if config.mainnet_url and state.info.nettype != 'mainnet' %}
+      <span class="beldex-border"><a href="{{ config.mainnet_url }}">Mainnet</a></span>{% endif %}
+    {% if config.testnet_url and state.info.nettype != 'testnet' %}
+      <span class="beldex-border"><a href="{{ config.testnet_url }}">Testnet</a></span>{% endif %}
+    {% if config.devnet_url and state.info.nettype != 'devnet' %}
+      <span class="beldex-border"><a href="{{ config.devnet_url }}">Devnet</a></span>{% endif %}
+  </nav>
+  <div class="TitleUnderliner"></div>
+</div>
+
+{% block content %}{% endblock %}
+
+<div id="footer" class="Wrapper">
+  <div class="TitleDivider"></div>
+  <p class="bel-footer small">
+    <span><a href="https://github.com/abdevil05/bridge-explorer">Source code</a></span>
+    <span>| Explorer revision {{ server.revision }}</span>
+    {% if state.info.version %}<span>| beldexd {{ state.info.version }}</span>{% endif %}
+    <span>| <a href="/api/status">JSON API</a></span>
+  </p>
+</div>
+
+</body>
+</html>

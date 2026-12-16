@@ -1,0 +1,64 @@
+{% extends "_basic.html" %}
+{% block title %}Events · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Governance and safety events</h2>
+  <p class="small muted">
+    Everything that changes what the bridge will do: key rotations, standby takeovers, pauses, cap
+    and fee changes, admin and guardian changes. Ordinary token transfers are not listed — they are
+    the token's traffic, not the bridge's.
+  </p>
+
+  <h3>wBDX contract</h3>
+  <table class="Table left">
+    <thead><tr><th>Block</th><th>When</th><th>Chain</th><th>Event</th><th>Arguments</th>
+      <th>Transaction</th></tr></thead>
+    <tbody>
+    {% for e in contract %}
+      <tr class="{{ 'alarming' if e.alarming }}">
+        <td>{{ e.block_number }}</td>
+        <td class="small muted">{{ e.timestamp | format_datetime if e.timestamp else '' }}</td>
+        <td>{{ e.chain.name }}</td>
+        <td>{% if e.alarming %}⚠ {% endif %}{{ e.description }}
+            <span class="small muted">({{ e.name }})</span></td>
+        <td class="mono small">{{ e.args | tojson }}</td>
+        <td>{% if e.chain.tx_url %}<a class="mono" href="{{ e.chain.tx_url.format(e.tx_hash) }}">{{ e.tx_hash | ellipsize(8, 6) }}</a>
+            {% else %}<span class="mono small">{{ e.tx_hash | ellipsize(8, 6) }}</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="empty">No contract events indexed yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <h3>Bridge gateway (Beldex)</h3>
+  <table class="Table left">
+    <thead><tr><th>Height</th><th>When</th><th>Event</th><th>Transaction</th></tr></thead>
+    <tbody>
+    {% for e in gateway_events %}
+      <tr class="{{ 'alarming' if e.type in ('freeze', 'repoint') }}">
+        <td>{{ e.height }}</td>
+        <td class="small muted">{{ e.timestamp | format_datetime if e.timestamp else '' }}</td>
+        <td>{{ {'register': 'Gateway registered', 'update': 'Descriptor updated',
+                'freeze': '⚠ Gateway frozen by governance',
+                'unfreeze': 'Gateway unfrozen',
+                'repoint': '⚠ Owner key re-pointed by governance'}.get(e.type, e.type) }}</td>
+        <td>{% if config.beldex_explorer_url %}<a class="mono" href="{{ config.beldex_explorer_url }}/tx/{{ e.txid }}">{{ e.txid | ellipsize(8, 6) }}</a>
+            {% else %}<span class="mono small">{{ e.txid | ellipsize(8, 6) }}</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="empty">No gateway governance events indexed yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="pages">
+    {% if page > 0 %}<a href="/events/page/{{ page - 1 }}">← newer</a>{% endif %}
+    <span class="muted small">page {{ page + 1 }}</span>
+    {% if contract | length >= 100 %}<a href="/events/page/{{ page + 1 }}">older →</a>{% endif %}
+  </div>
+
+  <p class="small"><a href="/api/events">JSON</a></p>
+</div>
+{% endblock %}

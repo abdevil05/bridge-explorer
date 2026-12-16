@@ -1,0 +1,75 @@
+{% extends "_basic.html" %}
+{% import "include/transfer_tables.html" as t %}
+{% block title %}Redeem · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Redeem → release</h2>
+  <p class="mono hash">{{ evm_txid }}</p>
+
+  {% for r in transfers %}
+  <div class="panel">
+    <h3>{{ r.chain.name }} log #{{ r.log_index }} — {{ r.amount | wbdx }} {{ t.status_pill(r.status) }}</h3>
+
+    {{ t.timeline(r.status) }}
+
+    {% if r.status.reason %}
+      <div class="reason {{ 'ok' if r.status.state == 'done' else '' }}">
+        <strong>{{ 'Note' if r.status.state == 'done' else 'Waiting' }}:</strong> {{ r.status.reason }}
+      </div>
+    {% endif %}
+
+    <table class="Table metadata left">
+      <tr><td class="key">Chain</td><td>{{ r.chain.name }} (chain id {{ r.chain_id }})</td></tr>
+      <tr><td class="key">Burn transaction</td>
+          <td>{{ t.evm_tx(r.chain, r.tx_hash, r.tx_hash) }}
+              <span class="muted small">log {{ r.log_index }}, block {{ r.block_number }} ·
+              {{ r.status.confirmations }} confirmation{{ '' if r.status.confirmations == 1 else 's' }}{%
+                if r.status.confirmations < r.status.needed %}, {{ r.status.needed }} needed{% endif %}</span></td></tr>
+      <tr><td class="key">Burned by</td><td>{{ t.evm_addr(r.chain, r.from_addr) }}</td></tr>
+      <tr><td class="key">wBDX burned</td><td>{{ r.amount | wbdx }}</td></tr>
+      {% if r.fee is not none %}
+      <tr><td class="key">Redemption fee</td><td>{{ r.fee | bdx }}</td></tr>
+      <tr><td class="key">BDX to be paid</td>
+          <td>{{ r.payout | bdx }}
+            <span class="muted small">the burn less the contract's redemption fee</span></td></tr>
+      {% endif %}
+      <tr><td class="key">Paid to</td>
+          <td><a class="mono hash" href="/beldex-address/{{ r.beldex_addr }}">{{ r.beldex_addr }}</a>
+            <img class="qr" src="/qr/{{ r.beldex_addr }}" alt="QR code" width="110" height="110"
+                 style="display:block;margin-top:8px"></td></tr>
+      <tr><td class="key">Burned at</td>
+          <td>{{ r.timestamp | format_datetime if r.timestamp else 'unknown' }}
+            {% if r.timestamp %}<span class="muted small">({{ r.timestamp | ago }} ago)</span>{% endif %}</td></tr>
+      {% if r.release_txid %}
+      <tr><td class="key">Release transaction</td>
+          <td><a class="mono" href="/release/{{ r.release_txid }}">{{ r.release_txid }}</a></td></tr>
+      <tr><td class="key">Released in block</td><td>{{ r.release_height }}</td></tr>
+      <tr><td class="key">Spent from the gateway</td>
+          <td>{{ r.release_amount_in | bdx }}
+            <span class="muted small">including the {{ r.release_fee | bdx }} transaction fee</span></td></tr>
+      <tr><td class="key">Released at</td>
+          <td>{{ r.release_timestamp | format_datetime if r.release_timestamp else 'unknown' }}</td></tr>
+      {% endif %}
+    </table>
+
+    {% if raw %}
+      <div class="syntax-highlight"><pre>{{ r | tojson(indent=2) }}</pre></div>
+    {% else %}
+      <p class="small"><a href="/redeem/{{ r.chain_id }}/{{ r.tx_hash }}/{{ r.log_index }}/1">Raw details</a></p>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  <div class="note-box small">
+    <strong>How the release is matched.</strong> A gateway withdrawal that pays a redeem carries a
+    public <code>gateway_release_ref</code> naming this chain id, transaction hash and log index;
+    consensus requires one on every withdrawal from the bridge reserve. That reference is the
+    match — the amount is only checked against it, never used to find it.
+    <br><br>
+    <strong>What cannot be shown.</strong> The release pays one-time output keys, so the Beldex
+    chain does not name the recipient. The address above is public only because the burn carried
+    it in plaintext.
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "_basic.html" %}
+{% block title %}Search · {% endblock %}
+
+{% block content %}
+<div class="Wrapper">
+  <h2>Find your transfer</h2>
+  <div class="panel">
+    <p>Paste any one of these into the box above:</p>
+    <table class="Table metadata left">
+      <tr><td class="key">Beldex transaction id</td>
+          <td>64 hex characters. The deposit you sent to the bridge gateway, or the release that
+              paid a redeem.</td></tr>
+      <tr><td class="key">EVM transaction hash</td>
+          <td><code>0x…</code>, 64 hex characters. The mint you received, or the
+              <code>redeemToNative</code> call you made.</td></tr>
+      <tr><td class="key">EVM address</td>
+          <td><code>0x…</code>, 40 hex characters. Every mint to it and redeem from it, and its
+              current wBDX balance.</td></tr>
+      <tr><td class="key">Beldex address</td>
+          <td>Every redeem asking to be paid to it.</td></tr>
+    </table>
+  </div>
+
+  <div class="note-box">
+    <strong>What cannot be searched, and why.</strong>
+    <ul>
+      <li><strong>A Beldex sender.</strong> Beldex inputs are private: the chain does not record
+        who sent a deposit, so there is no address to look up. Use the deposit's transaction id.</li>
+      <li><strong>A release recipient, on the Beldex side.</strong> A release spends to one-time
+        output keys, so the chain does not name the recipient either. Searching a Beldex address
+        finds the <em>redeems</em> that asked to be paid to it, because the burn on the EVM chain
+        carried that address in plaintext.</li>
+      <li><strong>A deposit's destination, before it is minted.</strong> The routing memo naming
+        the EVM chain and address is encrypted to the gateway's key. It becomes public when the
+        mint lands.</li>
+    </ul>
+  </div>
+</div>
+{% endblock %}

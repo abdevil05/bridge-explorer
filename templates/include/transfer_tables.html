@@ -1,0 +1,110 @@
+{# The two transfer tables, shared by the overview and the address page. #}
+
+{% macro status_pill(status) %}
+  {% set cls = {'done': 'done', 'waiting': 'waiting', 'pending': 'pending'}.get(status.state, 'unknown') %}
+  {% set mark = {'done': '✔', 'waiting': '⏳', 'pending': '◌'}.get(status.state, '?') %}
+  <span class="pill pill-{{ cls }}" title="{{ status.reason or status.label }}">{{ mark }} {{ status.label }}</span>
+{% endmacro %}
+
+{% macro beldex_tx(txid, label=None) %}
+  {% if config.beldex_explorer_url %}
+    <a class="mono" href="{{ config.beldex_explorer_url }}/tx/{{ txid }}">{{ label or (txid | ellipsize) }}</a>
+  {% else %}
+    <span class="mono">{{ label or (txid | ellipsize) }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro evm_tx(chain, tx_hash, label=None) %}
+  {% if chain and chain.tx_url %}
+    <a class="mono" href="{{ chain.tx_url.format(tx_hash) }}">{{ label or (tx_hash | ellipsize) }}</a>
+  {% else %}
+    <span class="mono">{{ label or (tx_hash | ellipsize) }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro evm_addr(chain, address) %}
+  <a class="mono" href="/address/{{ address }}">{{ address | ellipsize(8, 6) }}</a>
+  {% if chain and chain.address_url %}
+    (<a href="{{ chain.address_url.format(address) }}">{{ chain.name }}</a>)
+  {% endif %}
+{% endmacro %}
+
+{% macro deposits_table(deposits) %}
+<table class="Table">
+  <thead><tr>
+    <th>Deposit (Beldex)</th><th>Height</th><th>Amount</th>
+    <th>Minted to</th><th>Chain</th><th>Status</th><th>When</th>
+  </tr></thead>
+  <tbody>
+  {% for d in deposits %}
+    <tr>
+      <td><a class="mono" href="/deposit/{{ d.txid }}/{{ d.out_index }}">{{ d.txid | ellipsize(10, 6) }}</a>
+          {% if d.out_index %}<span class="muted small">#{{ d.out_index }}</span>{% endif %}</td>
+      <td>{{ d.height }}</td>
+      <td>{{ d.amount | bdx(decimals=4) }}</td>
+      <td>{% if d.mint_to %}{{ evm_addr(d.chain if d.chain is defined else None, d.mint_to) }}
+          {% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if d.mint_chain_id %}{{ d.mint_chain_id }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ status_pill(d.status) }}</td>
+      <td class="small muted">{{ d.timestamp | ago if d.timestamp else '' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">No deposits indexed yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro redeems_table(redeems) %}
+<table class="Table">
+  <thead><tr>
+    <th>Redeem (EVM)</th><th>Chain</th><th>Burned</th>
+    <th>From</th><th>To (Beldex)</th><th>Status</th><th>When</th>
+  </tr></thead>
+  <tbody>
+  {% for r in redeems %}
+    <tr>
+      <td><a class="mono" href="/redeem/{{ r.chain_id }}/{{ r.tx_hash }}/{{ r.log_index }}">{{ r.tx_hash | ellipsize(10, 6) }}</a></td>
+      <td>{{ r.chain.name if r.chain else r.chain_id }}</td>
+      <td>{{ r.amount | wbdx(decimals=4) }}</td>
+      <td>{{ evm_addr(r.chain, r.from_addr) }}</td>
+      <td><a class="mono" href="/beldex-address/{{ r.beldex_addr }}">{{ r.beldex_addr | ellipsize(8, 6) }}</a></td>
+      <td>{{ status_pill(r.status) }}</td>
+      <td class="small muted">{{ r.timestamp | ago if r.timestamp else '' }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">No redeems indexed yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro timeline(status) %}
+<div class="timeline">
+  {% set ns = namespace(first_undone=true) %}
+  {% for step in status.steps %}
+    {% set current = (not step.done) and ns.first_undone %}
+    {% if not step.done %}{% set ns.first_undone = false %}{% endif %}
+    <div class="step {{ 'done' if step.done else 'current' if current else '' }}">
+      <span class="mark">{{ '✔' if step.done else '⏳' if current else '·' }}</span>
+      <span class="name">{{ step.name }}</span>
+      {% if step.note %}<span class="note">{{ step.note }}</span>{% endif %}
+    </div>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro meter(used, cap) %}
+  {# A cap of zero means the number was not available, not that the cap is zero: a real
+     cap of zero would stop the bridge entirely and is worth saying out loud, not
+     drawing as a full bar. #}
+  {% if not cap %}
+    <span class="small muted">not available</span>
+  {% else %}
+    {% set pct = 100.0 * (used or 0) / cap %}
+    <div class="meter {{ 'full' if pct >= 100 else 'high' if pct >= 80 else '' }}">
+      <span style="width: {{ [pct, 100] | min }}%"></span>
+    </div>
+    <span class="small muted">{{ (used or 0) | bdx(decimals=2) }} of {{ cap | bdx(decimals=2) }} ({{ '%.1f' % pct }}%)</span>
+  {% endif %}
+{% endmacro %}
