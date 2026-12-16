@@ -1,0 +1,36 @@
+# The indexer: the only writer of the index the web app reads.
+#
+#   cp contrib/bridge-explorer-indexer.service \
+#      /etc/systemd/system/bridge-explorer-indexer@.service
+#   systemctl enable --now bridge-explorer-indexer@mainnet
+#
+# %i is the network: mainnet, testnet or devnet.
+
+[Unit]
+Description=Beldex bridge explorer indexer (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/bridge-explorer
+ExecStart=/var/www/bridge-explorer/.venv/bin/python indexer.py --network %i
+
+# A poll that fails is logged and retried on the next tick, so an exit means something
+# the loop could not handle -- a bad config, or a schema mismatch.  Restart anyway: a
+# restart is safe by construction, since the cursor only advances over blocks that were
+# fully written.
+Restart=always
+RestartSec=10
+
+StateDirectory=bridge-explorer
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bridge-explorer
+
+[Install]
+WantedBy=multi-user.target
