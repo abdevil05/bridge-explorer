@@ -1,0 +1,11 @@
+# Copy to local_config.py and edit.  It is imported last, so anything set here wins over
+# config.py and the network modules, and it is git-ignored.
+#
+# A devnet, for example, after ./rt.sh bootstrap wrote utils/local-devnet/devnet-bridge.env:
+#
+# import config
+# config.beldexd_rpc = 'http://127.0.0.1:19191'
+# config.gateway = 'gwDJqcH27h1ZQvDmawUJBTTTo5JjicWnm4ur1e1EN8Rv2cBKG1aFdn'  # GATEWAY_ADDR
+# config.evm_chains[0]['contract'] = '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512'  # WBDX
+# config.evm_chains[0]['deploy_block'] = 0
+# config.database = 'devnet.sqlite3'

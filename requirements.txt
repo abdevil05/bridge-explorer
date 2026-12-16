@@ -1,0 +1,11 @@
+# The web app and the indexer.
+Flask>=3.0
+Jinja2>=3.1
+requests>=2.31
+qrcode[pil]>=7.4
+web3>=6.0
+
+# Optional: talking to beldexd over OxenMQ instead of HTTP, as the Beldex blockchain
+# explorer does.  `pylokimq` is built with beldexd rather than published to PyPI, so it
+# is not listed here; put its build directory on PYTHONPATH and set `beldexd_rpc` to an
+# ipc:// or tcp:// URL to use it.
