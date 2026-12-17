@@ -36,8 +36,8 @@ def test_zero_can_be_given_a_word():
 
 def test_large_amounts_keep_full_precision():
     """50,000 BDX is the per-withdrawal maximum; it must not round."""
-    assert fmt.bdx(50000 * 10**9) == '50000 BDX'
-    assert fmt.bdx(250000 * 10**9 - 1, decimals=9) == '249999.999999999 BDX'
+    assert fmt.bdx(50000 * 10**9) == '50,000 BDX'
+    assert fmt.bdx(250000 * 10**9 - 1, decimals=9) == '249,999.999999999 BDX'
 
 
 def test_hex_prefixing_is_reversible():
@@ -119,3 +119,33 @@ def test_base58_round_trips_at_every_block_boundary():
 def test_gateway_and_wallet_addresses_are_told_apart():
     assert cnbase58.is_gateway_address(DEVNET_GATEWAY)
     assert fmt.beldex_address_kind(DEVNET_GATEWAY) == ('devnet', 'gateway')
+
+
+def test_large_amounts_keep_every_digit():
+    """A float cannot hold a mainnet-scale supply: 1.4e18 atomic needs more than 53 bits.
+
+    The proof-of-reserves page compares the gateway balance against the wBDX supply, so a
+    formatter that rounds the last digits away would hide exactly the discrepancy the
+    page is there to show.
+    """
+    assert fmt.bdx(1_400_000_000 * 10**9 + 1, tag=False) == '1,400,000,000.000000001'
+    assert fmt.bdx(2**63 - 1, tag=False) == '9,223,372,036.854775807'
+    # Via float those print 9223372036.854776382 -- wrong from the 7th decimal -- and
+    # 1400000000, which drops the one-atomic difference the page exists to surface.
+
+
+def test_rounding_is_half_up_and_carries():
+    assert fmt.bdx(1_499_999_999, decimals=0, tag=False) == '1'
+    assert fmt.bdx(1_500_000_000, decimals=0, tag=False) == '2'
+    assert fmt.bdx(999_999_999, decimals=2, tag=False) == '1'
+    assert fmt.bdx(999_999_999, decimals=2, fixed=True, tag=False) == '1.00'
+
+
+def test_negative_amounts_keep_their_sign():
+    """The reserves difference is a subtraction, and can legitimately go negative."""
+    assert fmt.bdx(-2_500_000_000, tag=False) == '-2.5'
+
+
+def test_thousands_separators_appear_above_a_thousand_only():
+    assert fmt.bdx(999 * 10**9, tag=False) == '999'
+    assert fmt.bdx(1000 * 10**9, tag=False) == '1,000'

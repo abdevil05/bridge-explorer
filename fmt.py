@@ -24,9 +24,28 @@ def bdx(atomic, tag=True, fixed=False, decimals=9, zero=None, unit='BDX'):
     atomic = int(atomic)
     if atomic == 0 and zero:
         return zero
-    disp = '{{:.{}f}}'.format(decimals).format(atomic / ATOMIC)
-    if not fixed and decimals > 0:
-        disp = disp.rstrip('0').rstrip('.')
+
+    # Integer arithmetic all the way down.  `atomic / 10**9` is a float, and a float
+    # carries 53 bits: mainnet-scale amounts (the ~1.4e18 atomic of a full supply) lose
+    # their last digits to it.  This page exists so two independently read numbers can be
+    # compared, so the digits it prints have to be the digits the chain holds.
+    sign = '-' if atomic < 0 else ''
+    atomic = abs(atomic)
+
+    decimals = max(0, min(9, int(decimals)))
+    step = 10 ** (9 - decimals)             # round half-up to `decimals` places
+    scaled = (atomic + step // 2) // step if step > 1 else atomic
+    whole, frac = divmod(scaled, 10 ** decimals) if decimals else (scaled, 0)
+
+    disp = '{:,}'.format(whole)             # thousands separators: 250,000 reads, 250000 does not
+    if decimals:
+        tail = '{:0{}d}'.format(frac, decimals)
+        if not fixed:
+            tail = tail.rstrip('0')
+        if tail:
+            disp += '.' + tail
+
+    disp = sign + disp
     return disp + ' ' + unit if tag else disp
 
 
