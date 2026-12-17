@@ -225,11 +225,13 @@ def test_the_transfer_list_carries_each_transfer_s_status(client):
 
 
 def test_an_old_unminted_deposit_is_flagged_on_both_pages(client):
-    """The fixture deposit is from 2023 and has no mint, so it is long overdue."""
+    """The fixture deposit is from 2023 and has no mint, so it is long overdue.
+
+    The overview carries the badge only; the explanation of what the wait means lives on
+    the deposit page, where someone has already decided they care about this transfer.
+    """
     home = _flat(client.get('/').get_data(as_text=True))
-    assert 'overdue' in home
-    assert '1 confirmed deposit' in home
-    assert 'has been waiting over' in home
+    assert 'overdue' in home          # the badge beside the row's status pill
 
     page = _flat(client.get('/deposit/' + DEP + '/1').get_data(as_text=True))
     assert 'Overdue' in page
@@ -248,7 +250,6 @@ def test_a_memoless_deposit_is_not_called_overdue(client, tmp_path, monkeypatch)
 
     home = _flat(client.get('/').get_data(as_text=True))
     assert 'overdue' not in home
-    assert 'confirmed deposit' not in home
 
     page = _flat(client.get('/deposit/' + DEP + '/1').get_data(as_text=True))
     assert 'Overdue' not in page

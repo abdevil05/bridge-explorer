@@ -501,24 +501,3 @@ def test_a_deposit_with_no_timestamp_is_not_guessed_at(conn, bridge_ok):
                                 now=DEP_TS + 30 * 86400)
     assert st['stale'] is False
     assert st['waiting_for'] is None
-
-
-def test_the_overdue_count_matches_the_per_row_flag(conn, bridge_ok):
-    cutoff = DEP_TS + matching.MINT_STALE_AFTER
-    _deposit(conn, txid=MINT_TXID, height=100)                  # overdue
-    _deposit(conn, txid=OTHER_TXID, height=100)                 # overdue
-    _deposit(conn, txid='c' * 64, height=100, memo=0)           # no memo: excluded
-    _deposit(conn, txid='d' * 64, height=900)                   # unconfirmed: excluded
-    _deposit(conn, txid='e' * 64, height=100)
-    _mint(conn, beldex_txid='e' * 64, tx_hash='0x' + 'e' * 64)  # minted: excluded
-    assert db.stale_deposit_count(conn, cutoff - matching.MINT_STALE_AFTER, 150) == 2
-    rows = db.recent_deposits(conn, 50)
-    flagged = [r for r in rows
-               if matching.deposit_state(r, frontier=150, tip=160, bridge=bridge_ok,
-                                         now=cutoff)['stale']]
-    assert len(flagged) == 2
-
-
-def test_no_finality_frontier_means_no_overdue_count(conn):
-    _deposit(conn, height=100)
-    assert db.stale_deposit_count(conn, DEP_TS + 10 ** 6, None) == 0

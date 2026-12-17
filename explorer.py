@@ -278,9 +278,6 @@ def home(refresh=None, page=0):
         deposits=deposits, redeems=redeems, committee=committee,
         cursors=cursors, counts=db.counts(conn),
         unmatched_releases=db.unmatched_release_count(conn),
-        stale_deposits=db.stale_deposit_count(
-            conn, time.time() - matching.MINT_STALE_AFTER, state['frontier']),
-        stale_after=matching.MINT_STALE_AFTER,
         backing=matching.backing_check(state['bridge'], state['chain_state']))
 
 
