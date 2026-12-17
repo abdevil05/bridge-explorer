@@ -212,3 +212,13 @@ def test_orphaned_wal_files_do_not_block_a_fresh_index(tmp_path):
     conn = _db.init(_db.connect(p))
     assert conn.execute('select count(*) from bdx_deposit').fetchone()[0] == 0
     conn.close()
+
+
+def test_the_transfer_list_carries_each_transfer_s_status(client):
+    """Without this a caller needs one extra request per transfer to learn anything."""
+    body = json.loads(client.get('/api/transfers').get_data(as_text=True))
+    assert body['deposits'], 'the fixture has a deposit'
+    d = body['deposits'][0]
+    assert 'status' in d, '/api/transfers must say where each transfer stands'
+    assert d['status']['label']
+    assert 'state' in d['status'] and 'steps' in d['status']

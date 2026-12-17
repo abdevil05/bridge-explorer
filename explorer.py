@@ -720,10 +720,12 @@ def api_events():
 def api_transfers():
     conn = index_db()
     n = min(int(flask.request.args.get('limit', 50)), config.max_transfers_per_page)
-    return _json({
-        'deposits': [dict(r) for r in db.recent_deposits(conn, n)],
-        'redeems': [dict(r) for r in db.recent_redeems(conn, n)],
-    })
+    # Through transfer_rows, exactly as the home page's tables are built: the list used
+    # to hand back bare rows, so a caller could not tell a minted transfer from a stuck
+    # one without a second request per transfer -- the one question the API is for.
+    deposits, redeems = transfer_rows(db.recent_deposits(conn, n),
+                                      db.recent_redeems(conn, n), live_state())
+    return _json({'deposits': deposits, 'redeems': redeems})
 
 
 @app.errorhandler(db.NoIndex)
