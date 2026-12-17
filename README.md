@@ -8,6 +8,16 @@ It is a sister site to the [Beldex blockchain explorer](https://github.com/Belde
 and is built the same way — Python 3, Flask, Jinja2 templates, one stylesheet, no JS
 framework — with one difference that shapes everything else.
 
+It wears that explorer's `design-revamp` design system, so the two sites read as one: a
+near-black canvas under a dot grid, Michroma for display type and Space Mono for the
+rest, square corners, one green accent. The pages are server-rendered Jinja rather than
+that branch's React, but the tokens, type scale and component shapes are its.
+
+The two display fonts are loaded from Google Fonts, exactly as the blockchain explorer
+loads them. If you would rather a visitor's browser not reach Google at all, drop the two
+`fonts.googleapis.com` links from `templates/_basic.html` and self-host the files; the
+stylesheet already names a local monospace fallback for that case.
+
 **The blockchain explorer is stateless. This one cannot be.** Every page the blockchain
 explorer draws is one `beldexd` call away. A bridge transfer is not: joining a Beldex
 deposit to the mint it caused, or a wBDX burn to the release that paid it, needs history
