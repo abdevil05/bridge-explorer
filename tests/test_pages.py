@@ -175,3 +175,40 @@ def test_the_api_reports_the_supply_as_unknown(client_chain_down):
     assert b['difference'] is None
     assert b['supply_complete'] is False
     assert b['unreadable_chains'] == [31337]
+
+
+# --- before the indexer has ever run ------------------------------------------------
+
+@pytest.fixture
+def client_no_index(client, monkeypatch, tmp_path):
+    """The web app up, the index file not written yet: a fresh deployment."""
+    import config as _config
+    monkeypatch.setattr(_config, 'database', str(tmp_path / 'not-written-yet.sqlite3'))
+    import db as _db
+    _db._local.__dict__.clear()         # drop this thread's cached connection
+    return client
+
+
+@pytest.mark.parametrize('url', ['/', '/reserves', '/events', '/deposit/' + DEP])
+def test_a_missing_index_is_a_503_page_not_a_crash(client_no_index, url):
+    """sqlite's "unable to open database file" used to make every page a 500."""
+    r = client_no_index.get(url)
+    assert r.status_code == 503
+    assert 'has not been built yet' in _flat(r.get_data(as_text=True))
+
+
+def test_a_missing_index_answers_the_api_in_json(client_no_index):
+    r = client_no_index.get('/api/transfers')
+    assert r.status_code == 503
+    assert json.loads(r.get_data(as_text=True))['error'] == 'no index yet'
+
+
+def test_orphaned_wal_files_do_not_block_a_fresh_index(tmp_path):
+    """`rm devnet.sqlite3` leaves -wal/-shm behind; they must not stop the next run."""
+    import db as _db
+    p = str(tmp_path / 'idx.sqlite3')
+    (tmp_path / 'idx.sqlite3-wal').write_bytes(b'')
+    (tmp_path / 'idx.sqlite3-shm').write_bytes(b'\0' * 32768)
+    conn = _db.init(_db.connect(p))
+    assert conn.execute('select count(*) from bdx_deposit').fetchone()[0] == 0
+    conn.close()

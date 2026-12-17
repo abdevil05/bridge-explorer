@@ -14,6 +14,7 @@ and rewinds.  Without the hash it could only guess.
 """
 
 import json
+import os
 import sqlite3
 import threading
 
@@ -151,6 +152,38 @@ CREATE TABLE IF NOT EXISTS reserve_snapshot (
 """
 
 
+def _drop_orphaned_wal(path):
+    """Remove a -wal/-shm pair whose database is gone.
+
+    Re-indexing is "delete the file and start again", and the obvious way to do that --
+    `rm devnet.sqlite3` -- leaves the two WAL sidecars behind.  Usually SQLite copes.  A
+    pair left by a process that died partway through creating the database does not: the
+    open then fails with `disk I/O error`, which sends you to look at the disk rather
+    than at the two stray files, and no amount of retrying clears it.
+
+    A WAL without its database holds nothing recoverable, so dropping it is always safe,
+    and it costs one stat when the database is present -- in which case both files are
+    left strictly alone, because then they are live state.
+    """
+    if os.path.exists(path):
+        return
+    for suffix in ('-wal', '-shm'):
+        stray = path + suffix
+        if os.path.exists(stray):
+            try:
+                os.remove(stray)
+            except OSError:         # not ours to remove; sqlite will say so in a moment
+                pass
+
+
+class NoIndex(Exception):
+    """The index file does not exist: the indexer has not written it yet."""
+
+    def __init__(self, path):
+        super().__init__('no index at {}: has the indexer run?'.format(path))
+        self.path = path
+
+
 def connect(path, *, readonly=False):
     """Open the index.
 
@@ -161,6 +194,7 @@ def connect(path, *, readonly=False):
         conn = sqlite3.connect('file:{}?mode=ro'.format(path), uri=True,
                                check_same_thread=False)
     else:
+        _drop_orphaned_wal(path)
         conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA busy_timeout = 5000')
@@ -557,6 +591,12 @@ def readonly(path):
     """
     conn = getattr(_local, 'conn', None)
     if conn is None or getattr(_local, 'path', None) != path:
+        if not os.path.exists(path):
+            # The indexer has not run yet.  On a fresh deployment the web app is
+            # normally up first, so this is an ordinary state, not a failure: say so in
+            # a word the pages can act on rather than letting sqlite's "unable to open
+            # database file" turn every page into a 500.
+            raise NoIndex(path)
         conn = connect(path, readonly=True)
         _local.conn = conn
         _local.path = path

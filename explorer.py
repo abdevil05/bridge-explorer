@@ -726,6 +726,24 @@ def api_transfers():
     })
 
 
+@app.errorhandler(db.NoIndex)
+def no_index(e):
+    """The indexer has not written the database yet.
+
+    On a fresh deployment the web app is usually up before the indexer has finished its
+    first pass, so this is an ordinary state and gets an ordinary page -- with the
+    command to fix it -- rather than a stack trace.  503 and not 404: the resource is
+    expected to exist shortly, and a crawler should come back.
+    """
+    if flask.request.path.startswith('/api/'):
+        return _json({'error': 'no index yet', 'detail': str(e)}, 503)
+    try:
+        state = live_state()
+    except Exception:               # noqa: BLE001 -- this page must work with beldexd down too
+        state = {'info': {}, 'bridge': {}, 'chain_state': {}}
+    return flask.render_template('no_index.html', state=state), 503
+
+
 @app.errorhandler(404)
 def not_found(e):                   # noqa: ARG001
     if flask.request.path.startswith('/api/'):

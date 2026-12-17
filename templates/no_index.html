@@ -1,0 +1,21 @@
+{% extends "_basic.html" %}
+{% block title %}Index not built{% endblock %}
+{% block content %}
+<h2>The index has not been built yet</h2>
+
+<div class="reason">
+  <p>This page reads a SQLite index of both chains, and the indexer writes it. It has not
+  written it yet, so there is nothing to read.</p>
+
+  <p class="small muted">Everything above about the bridge itself — its state, the gateway
+  balance, the committee — comes straight from <code>beldexd</code> and the contract, and is
+  current. Only the transfer history needs the index.</p>
+</div>
+
+<h3>Start the indexer</h3>
+<div class="syntax-highlight"><pre>python3 indexer.py --network {{ state.info.nettype or '&lt;network&gt;' }}</pre></div>
+
+<p class="small muted">It runs beside this web app and is the only writer. It catches up from
+the contract's deploy block, so the first run takes longer than the rest; this page starts
+working as soon as the file exists.</p>
+{% endblock %}
