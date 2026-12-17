@@ -444,8 +444,10 @@ def release_page(txid, raw=0):
         t['status'] = matching.redeem_state(r, chain=cfg, tip=None,
                                             bridge=state['bridge'], released=True)
         transfers.append(t)
+    # dict(), not the sqlite3.Row: the raw view hands this straight to tojson.
     return flask.render_template('release.html', state=state, txid=txid,
-                                 withdrawal=w, transfers=transfers, raw=raw)
+                                 withdrawal=dict(w) if w else None,
+                                 transfers=transfers, raw=raw)
 
 
 @app.route('/address/<evmaddr:address>')

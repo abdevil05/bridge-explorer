@@ -1,0 +1,136 @@
+"""Every page renders, with no daemon and no EVM node.
+
+These are deliberately shallow: they assert a status code and a few strings, not layout.
+Their job is to catch the faults that live in the gap between a query and a template --
+a value the view forgets to convert, a macro fed a column that is NULL on this chain --
+which the matching tests cannot see because they stop at the row.
+
+The raw views (`/1`) are tested beside the normal ones because they take a different path
+through the template: they hand the row straight to `tojson`, which a `sqlite3.Row` fails.
+"""
+
+import json
+
+import pytest
+
+import config
+import db
+
+
+DEP = 'a' * 64
+REL = 'b' * 64
+EVM = '0x' + 'c' * 64
+ADDR = '0x' + '1' * 40
+GW = 'gwDJqcH27h1ZQvDmawUJBTTTo5JjicWnm4ur1e1EN8Rv2cBKG1aFdn'
+
+
+def _flat(html):
+    """Page text with runs of whitespace collapsed, so assertions survive re-wrapping."""
+    return ' '.join(html.split())
+
+
+def _state():
+    """What live_state() returns, with the bridge healthy and no EVM chain reachable."""
+    import matching
+    reserves = {'registered': True, 'bridge_reserve': True, 'frozen': False,
+                'gateway_balance': 10 * 10**9, 'epoch_released': 5 * 10**9,
+                'release_cap': 250_000 * 10**9, 'per_tx_max': 50_000 * 10**9,
+                'window_id': 0, 'window_blocks': 2880, 'committee_threshold': 4,
+                'bridge_bond': 100_000 * 10**9, 'slashable_backing': 400_000 * 10**9,
+                'per_chain_wbdx': [], 'retained_from_window': 0, 'status': 'OK'}
+    info = {'height': 800, 'immutable_height': 790, 'nettype': 'devnet',
+            'version': '7.0.2-test'}
+    return {'info': info, 'tip': 799, 'frontier': 790, 'frontier_source': 'checkpoint',
+            'reserves': reserves, 'gateway_info': None, 'gateway': GW,
+            'chain_state': {}, 'bridge': matching.bridge_status(reserves, None, {})}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    path = str(tmp_path / 'pages.sqlite3')
+    conn = db.init(db.connect(path))
+    db.put_deposit(conn, {'txid': DEP, 'out_index': 1, 'height': 700,
+                          'block_hash': 'h700', 'timestamp': 1700000000,
+                          'amount': 10 * 10**9, 'has_memo': 1})
+    db.put_withdrawal(conn, {'txid': REL, 'height': 750, 'block_hash': 'h750',
+                             'timestamp': 1700000900, 'amount_in': 5 * 10**9,
+                             'fee': 10**8, 'ref_chain_id': 31337,
+                             'ref_evm_txid': EVM, 'ref_log_index': 1})
+    conn.commit()
+
+    monkeypatch.setattr(config, 'database', path)
+    monkeypatch.setattr(config, 'evm_chains', [])
+    import explorer
+    monkeypatch.setattr(explorer, '_gateway', GW)
+    monkeypatch.setattr(explorer, 'live_state', lambda fresh=False: _state())
+    explorer.app.config['TESTING'] = True
+    return explorer.app.test_client()
+
+
+@pytest.mark.parametrize('url', [
+    '/', '/page/2', '/autorefresh/30', '/search', '/reserves', '/reserves/1',
+    '/committee', '/committee/1', '/events', '/events/page/2',
+    '/deposit/' + DEP, '/deposit/' + DEP + '/1', '/deposit/' + DEP + '/1/1',
+    '/release/' + REL, '/release/' + REL + '/1',
+    '/address/' + ADDR, '/address/' + ADDR + '/1',
+    '/beldex-address/' + GW, '/qr/' + GW, '/style.css',
+    '/api/status', '/api/reserves', '/api/committee', '/api/events', '/api/transfers',
+])
+def test_page_renders(client, url):
+    r = client.get(url)
+    assert r.status_code == 200, '{} returned {}'.format(url, r.status_code)
+
+
+def test_the_raw_release_view_serialises_its_row(client):
+    """A sqlite3.Row is not JSON serialisable; the view owes the template a dict."""
+    r = client.get('/release/' + REL + '/1')
+    assert r.status_code == 200
+    body = r.get_data(as_text=True)
+    assert '"ref_log_index": 1' in body
+    assert REL in body
+
+
+def test_an_unknown_id_is_a_404_not_a_500(client):
+    assert client.get('/deposit/' + '0' * 64).status_code == 404
+    assert client.get('/release/' + 'f' * 64).status_code == 404
+
+
+def test_pasting_the_evm_hash_lands_on_the_release_that_paid_it(client):
+    """With only the Beldex side indexed, the burn's hash must still find the transfer."""
+    r = client.get('/search?value=' + EVM)
+    assert r.status_code == 302
+    assert r.headers['Location'].endswith('/release/' + REL)
+
+    r = client.get('/redeem/' + EVM + '/1')
+    assert r.status_code == 302
+    assert r.headers['Location'].endswith('/release/' + REL)
+
+    r = client.get('/api/transfer/redeem/' + EVM + '/1')
+    assert r.status_code == 200
+    body = json.loads(r.get_data(as_text=True))
+    assert body['redeems'] == []
+    assert body['releases'][0]['txid'] == REL
+
+
+def test_the_home_page_owns_up_to_a_release_its_redeem_table_cannot_show(client):
+    """The redeem table is anchored on the EVM burn, so a lone release falls out of it.
+
+    Left alone the page contradicts itself: the footer counts the withdrawal, the table
+    says there is nothing.  Say which it is and how to reach it.
+    """
+    body = _flat(client.get('/').get_data(as_text=True))
+    assert 'No redeems indexed yet' in body
+    assert '1 gateway release whose burn is not indexed' in body
+
+
+def test_the_note_is_absent_once_both_sides_are_indexed(client, tmp_path):
+    import db as _db
+    import config as _config
+    conn = _db.connect(_config.database)
+    _db.put_redeem(conn, {'chain_id': 31337, 'tx_hash': EVM, 'log_index': 1,
+                          'block_number': 40, 'block_hash': '0xb',
+                          'timestamp': 1700000800, 'from_addr': ADDR,
+                          'amount': 5 * 10**9, 'beldex_addr': 'bxc…'})
+    conn.commit()
+    assert _db.unmatched_release_count(conn) == 0
+    assert 'whose burn is not indexed' not in _flat(client.get('/').get_data(as_text=True))
