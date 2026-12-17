@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from io import BytesIO
 
@@ -76,7 +77,8 @@ GIT_REV = git_revision()
 
 for name, func in (
         ('bdx', fmt.bdx), ('wbdx', fmt.wbdx), ('si', fmt.si), ('ago', fmt.ago),
-        ('reltime', fmt.reltime), ('format_datetime', fmt.format_datetime),
+        ('reltime', fmt.reltime), ('duration', fmt.duration),
+        ('format_datetime', fmt.format_datetime),
         ('from_timestamp', fmt.from_timestamp), ('ellipsize', fmt.ellipsize),
         ('hex0x', fmt.hex0x), ('percent', fmt.percent),
         ('fromjson', json.loads)):
@@ -231,10 +233,12 @@ def _cached_chain_state(c, fresh=False):
 def transfer_rows(deposits, redeems, state):
     """Deposits and redeems with their state worked out, ready for a table."""
     out_dep, out_red = [], []
+    now = time.time()           # one clock for the page, so no two rows disagree on it
     for d in deposits:
         row = dict(d)
         row['status'] = matching.deposit_state(
-            d, frontier=state['frontier'], tip=state['tip'], bridge=state['bridge'])
+            d, frontier=state['frontier'], tip=state['tip'], bridge=state['bridge'],
+            now=now)
         out_dep.append(row)
     for r in redeems:
         row = dict(r)
@@ -274,6 +278,9 @@ def home(refresh=None, page=0):
         deposits=deposits, redeems=redeems, committee=committee,
         cursors=cursors, counts=db.counts(conn),
         unmatched_releases=db.unmatched_release_count(conn),
+        stale_deposits=db.stale_deposit_count(
+            conn, time.time() - matching.MINT_STALE_AFTER, state['frontier']),
+        stale_after=matching.MINT_STALE_AFTER,
         backing=matching.backing_check(state['bridge'], state['chain_state']))
 
 
@@ -379,7 +386,8 @@ def deposit_page(txid, out_index=None, raw=0):
         transfers.append(t)
 
     return flask.render_template('deposit.html', state=state, txid=txid,
-                                 transfers=transfers, raw=raw)
+                                 transfers=transfers, raw=raw,
+                                 stale_after=matching.MINT_STALE_AFTER)
 
 
 @app.route('/redeem/<evmtx:evm_txid>')

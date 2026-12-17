@@ -425,3 +425,100 @@ def test_an_unknown_count_does_not_pass_for_final(conn, bridge_ok, devnet_chain)
     st = matching.redeem_state(row, chain=devnet_chain, tip=None, bridge=bridge_ok)
     assert st['final'] is False
     assert st['confirmations'] is None
+
+
+# --- the stale-mint flag ---------------------------------------------------------------
+#
+# The committee's signer keeps a signed mint in an outbox and re-delivers it until the
+# contract takes it, warning after an hour that something structural is wrong.  These
+# tests pin the explorer to that same hour, and to the cases where saying "overdue"
+# would be wrong.
+
+DEP_TS = 1700000000             # every _deposit() above is stamped with this
+
+
+def test_a_fresh_unminted_deposit_is_not_overdue(conn, bridge_ok):
+    _deposit(conn, height=100)
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    st = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                now=DEP_TS + 60)
+    assert st['state'] == matching.WAITING
+    assert st['stale'] is False
+    assert st['waiting_for'] == 60
+
+
+def test_an_unminted_deposit_goes_overdue_on_the_signers_own_hour(conn, bridge_ok):
+    _deposit(conn, height=100)
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    just_under = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                        now=DEP_TS + matching.MINT_STALE_AFTER - 1)
+    on_the_hour = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                         now=DEP_TS + matching.MINT_STALE_AFTER)
+    assert just_under['stale'] is False
+    assert on_the_hour['stale'] is True
+    assert matching.MINT_STALE_AFTER == 3600
+
+
+def test_a_minted_deposit_is_never_overdue_however_old(conn, bridge_ok):
+    _deposit(conn, height=100)
+    _mint(conn)
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    st = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                now=DEP_TS + 30 * 86400)
+    assert st['state'] == matching.DONE
+    assert st['stale'] is False
+
+
+def test_a_deposit_still_confirming_is_never_overdue(conn, bridge_ok):
+    # Age alone does not make a deposit late: until Beldex finalises it, the committee is
+    # not allowed to mint it, so there is nothing to chase.
+    _deposit(conn, height=100)
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    st = matching.deposit_state(row, frontier=90, tip=103, bridge=bridge_ok,
+                                now=DEP_TS + 30 * 86400)
+    assert st['state'] == matching.PENDING
+    assert st['stale'] is False
+
+
+def test_a_memoless_deposit_is_never_overdue(conn, bridge_ok):
+    # It names no chain and no address, so no mint was ever signed for it.  Calling it
+    # overdue would report a bridge fault for a plain payment to the gateway.
+    _deposit(conn, height=100, memo=0)
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    st = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                now=DEP_TS + 30 * 86400)
+    assert st['state'] == matching.WAITING
+    assert st['stale'] is False
+    assert 'no bridge memo' in st['reason']
+
+
+def test_a_deposit_with_no_timestamp_is_not_guessed_at(conn, bridge_ok):
+    db.put_deposit(conn, {'txid': MINT_TXID, 'out_index': 0, 'height': 100,
+                          'block_hash': 'h100', 'timestamp': None,
+                          'amount': 5 * 10**9, 'has_memo': 1})
+    row = db.deposit(conn, MINT_TXID, 0)[0]
+    st = matching.deposit_state(row, frontier=150, tip=160, bridge=bridge_ok,
+                                now=DEP_TS + 30 * 86400)
+    assert st['stale'] is False
+    assert st['waiting_for'] is None
+
+
+def test_the_overdue_count_matches_the_per_row_flag(conn, bridge_ok):
+    cutoff = DEP_TS + matching.MINT_STALE_AFTER
+    _deposit(conn, txid=MINT_TXID, height=100)                  # overdue
+    _deposit(conn, txid=OTHER_TXID, height=100)                 # overdue
+    _deposit(conn, txid='c' * 64, height=100, memo=0)           # no memo: excluded
+    _deposit(conn, txid='d' * 64, height=900)                   # unconfirmed: excluded
+    _deposit(conn, txid='e' * 64, height=100)
+    _mint(conn, beldex_txid='e' * 64, tx_hash='0x' + 'e' * 64)  # minted: excluded
+    assert db.stale_deposit_count(conn, cutoff - matching.MINT_STALE_AFTER, 150) == 2
+    rows = db.recent_deposits(conn, 50)
+    flagged = [r for r in rows
+               if matching.deposit_state(r, frontier=150, tip=160, bridge=bridge_ok,
+                                         now=cutoff)['stale']]
+    assert len(flagged) == 2
+
+
+def test_no_finality_frontier_means_no_overdue_count(conn):
+    _deposit(conn, height=100)
+    assert db.stale_deposit_count(conn, DEP_TS + 10 ** 6, None) == 0

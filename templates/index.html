@@ -76,6 +76,22 @@
     <a href="/reserves">Full reserves page →</a>
   </p>
 
+  {% if stale_deposits %}
+    {# The committee's signer warns after an hour that a mint has not landed.  Saying the
+       same thing here means an operator does not have to be reading signer logs to see
+       it.  It is a prompt to look, not a claim that anything is lost: the signed payload
+       is re-delivered until the contract takes it. #}
+    <p class="notice notice-warn">
+      <strong>⚠ {{ stale_deposits }}
+        confirmed deposit{{ '' if stale_deposits == 1 else 's' }}</strong>
+      {{ 'has' if stale_deposits == 1 else 'have' }} been waiting over
+      {{ stale_after | duration }} to be minted. The committee's signer warns at the
+      same point. Nothing is lost — a signed mint is re-delivered until the contract
+      accepts it — but a relayer out of gas, a paused contract or a rotated-out signing
+      key would look exactly like this.
+    </p>
+  {% endif %}
+
   <div class="TitleDivider"></div>
 
   <h3>Caps and windows</h3>

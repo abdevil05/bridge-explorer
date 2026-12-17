@@ -18,11 +18,27 @@ there is no "signed" state that is asserted -- only inferred as "waiting", until
 mint or release lands.
 """
 
+import time
+
 # The states a transfer passes through, in order.  `waiting` carries a reason.
 PENDING = 'pending'        # seen on the source chain, not yet final there
 WAITING = 'waiting'        # final on the source chain, not yet done on the target
 DONE = 'done'              # the target chain has it
 UNKNOWN = 'unknown'        # not in the index at all
+
+# How long a confirmed deposit may sit unminted before an operator should look at it.
+#
+# This is the signer's own threshold.  Once the committee signs a mint, the payload is
+# kept in the signer's mint outbox and re-delivered every five minutes until the
+# contract's `processedDeposits` shows it landed; after an hour unminted the signer warns
+# that something structural is wrong -- a relayer with no gas, a paused contract, a
+# rotated-out key -- and after seven days it gives up and asks for a person.  Showing the
+# same hour here means an operator sees what the signer saw without reading its logs.
+#
+# Nothing is ever *stuck* because of this flag: re-delivery is safe for ever, since the
+# contract permanently refuses a deposit it has already minted.  The flag only says the
+# wait has stopped being ordinary.
+MINT_STALE_AFTER = 60 * 60
 
 
 def confirmations(height, tip):
@@ -66,16 +82,17 @@ def beldex_frontier(info, fallback_confirmations=None):
     return max(0, top - int(fallback_confirmations)), 'fallback'
 
 
-def deposit_state(dep, *, frontier, tip, bridge):
+def deposit_state(dep, *, frontier, tip, bridge, now=None):
     """Where one deposit → mint transfer stands.
 
     `dep` is a row from db.recent_deposits/db.deposit: the deposit's own fields plus
     `mint_*`, which are NULL until a mint names it.
     `frontier` is the Beldex finality frontier, or None if the chain reports none.
     `bridge` is the live bridge status from bridge_status().
+    `now` is the current unix time, for the stale check; None reads the clock.
 
     Returns a dict the templates render directly: state, a one-line label, the reason it
-    is waiting, and the timeline steps.
+    is waiting, the timeline steps, and `stale` -- see MINT_STALE_AFTER.
     """
     height = dep['height']
 
@@ -91,6 +108,8 @@ def deposit_state(dep, *, frontier, tip, bridge):
                       'not in this index yet',
             'confirmations': None,
             'final': True,
+            'stale': False,
+            'waiting_for': None,
             'steps': _steps([
                 ('Deposit sent', True, 'named by the mint; not indexed'),
                 ('Confirmed on Beldex', True, 'implied by the mint below'),
@@ -109,6 +128,8 @@ def deposit_state(dep, *, frontier, tip, bridge):
             'reason': None,
             'confirmations': confs,
             'final': True,
+            'stale': False,
+            'waiting_for': None,
             'steps': _steps([
                 ('Deposit sent', True, 'Beldex block {}'.format(height)),
                 ('Confirmed on Beldex', True, _final_text(frontier, height)),
@@ -124,6 +145,8 @@ def deposit_state(dep, *, frontier, tip, bridge):
             'reason': _confirming_reason(frontier, height, tip),
             'confirmations': confs,
             'final': False,
+            'stale': False,
+            'waiting_for': None,
             'steps': _steps([
                 ('Deposit sent', True, 'Beldex block {}'.format(height)),
                 ('Confirmed on Beldex', False, _confirming_reason(frontier, height, tip)),
@@ -132,19 +155,47 @@ def deposit_state(dep, *, frontier, tip, bridge):
             ]),
         }
 
+    waiting_for = mint_wait_secs(dep, now)
+    reason = _mint_wait_reason(dep, bridge)
     return {
         'state': WAITING,
         'label': 'Waiting to be minted',
-        'reason': _mint_wait_reason(dep, bridge),
+        'reason': reason,
         'confirmations': confs,
         'final': True,
+        'stale': is_mint_stale(dep, now),
+        'waiting_for': waiting_for,
         'steps': _steps([
             ('Deposit sent', True, 'Beldex block {}'.format(height)),
             ('Confirmed on Beldex', True, _final_text(frontier, height)),
             ('Signed by the committee', False, 'not observable from outside'),
-            ('Minted', False, _mint_wait_reason(dep, bridge)),
+            ('Minted', False, reason),
         ]),
     }
+
+
+def mint_wait_secs(dep, now=None):
+    """How long this deposit has been on the Beldex chain, or None without a timestamp."""
+    ts = dep['timestamp'] if 'timestamp' in dep.keys() else None
+    if ts is None:
+        return None
+    if now is None:
+        now = time.time()
+    return max(0, int(now) - int(ts))
+
+
+def is_mint_stale(dep, now=None):
+    """Has this unminted deposit waited past the signer's own warning threshold?
+
+    A deposit carrying no bridge memo is never stale.  It names no chain and no address,
+    so the committee never signed a mint for it and never will: it is a plain payment to
+    the gateway, not a bridge transfer that is running late.  Flagging those would bury
+    the real ones.  The deposit page says so in its own words.
+    """
+    if not dep['has_memo']:
+        return False
+    waited = mint_wait_secs(dep, now)
+    return waited is not None and waited >= MINT_STALE_AFTER
 
 
 def _confs_text(confs, chain_name):

@@ -110,6 +110,23 @@ def reltime(seconds, in_ago=True):
     return delta + ' ago' if past else 'in ' + delta
 
 
+def duration(seconds):
+    """A configured interval in its roundest words: '1 hour', '30 minutes', '7 days'.
+
+    `reltime` is for the age of a thing, where a tenth of a unit is informative; this is
+    for a threshold someone chose, where '60.0 minutes' reads as a measurement rather
+    than as the hour it is.  Falls back on reltime when the value is not a round one.
+    """
+    if seconds is None:
+        return ''
+    seconds = int(seconds)
+    for unit, size in (('day', 86400), ('hour', 3600), ('minute', 60)):
+        if seconds >= size and seconds % size == 0:
+            n = seconds // size
+            return '{} {}{}'.format(n, unit, '' if n == 1 else 's')
+    return reltime(seconds, in_ago=False)
+
+
 def format_datetime(value):
     if value is None:
         return ''

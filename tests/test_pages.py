@@ -222,3 +222,34 @@ def test_the_transfer_list_carries_each_transfer_s_status(client):
     assert 'status' in d, '/api/transfers must say where each transfer stands'
     assert d['status']['label']
     assert 'state' in d['status'] and 'steps' in d['status']
+
+
+def test_an_old_unminted_deposit_is_flagged_on_both_pages(client):
+    """The fixture deposit is from 2023 and has no mint, so it is long overdue."""
+    home = _flat(client.get('/').get_data(as_text=True))
+    assert 'overdue' in home
+    assert '1 confirmed deposit' in home
+    assert 'has been waiting over' in home
+
+    page = _flat(client.get('/deposit/' + DEP + '/1').get_data(as_text=True))
+    assert 'Overdue' in page
+    assert 'rotated since' in page
+
+
+def test_a_memoless_deposit_is_not_called_overdue(client, tmp_path, monkeypatch):
+    """A plain payment to the gateway is not a late bridge transfer."""
+    path = str(tmp_path / 'nomemo.sqlite3')
+    conn = db.init(db.connect(path))
+    db.put_deposit(conn, {'txid': DEP, 'out_index': 1, 'height': 700,
+                          'block_hash': 'h700', 'timestamp': 1700000000,
+                          'amount': 10 * 10**9, 'has_memo': 0})
+    conn.commit()
+    monkeypatch.setattr(config, 'database', path)
+
+    home = _flat(client.get('/').get_data(as_text=True))
+    assert 'overdue' not in home
+    assert 'confirmed deposit' not in home
+
+    page = _flat(client.get('/deposit/' + DEP + '/1').get_data(as_text=True))
+    assert 'Overdue' not in page
+    assert 'no bridge memo' in page

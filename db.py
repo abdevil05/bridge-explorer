@@ -516,6 +516,26 @@ def unmatched_release_count(conn):
         'AND r.tx_hash = w.ref_evm_txid AND r.log_index = w.ref_log_index)').fetchone()[0]
 
 
+def stale_deposit_count(conn, cutoff_ts, frontier):
+    """Confirmed bridge deposits that have gone unminted past `cutoff_ts`.
+
+    The counterpart of matching.is_mint_stale, as a count over the whole index rather
+    than over one page of it, so the home page can say how many need a look.  Same two
+    exclusions: a deposit with no memo was never a bridge transfer, and a deposit the
+    Beldex chain has not finalised yet is not late, it is young.
+
+    Returns 0 when the chain reports no finality frontier: without one, nothing here is
+    confirmed, so nothing here is overdue.
+    """
+    if frontier is None:
+        return 0
+    return conn.execute(
+        'SELECT COUNT(*) FROM bdx_deposit d WHERE d.has_memo = 1 AND d.height <= ? '
+        'AND d.timestamp IS NOT NULL AND d.timestamp <= ? AND NOT EXISTS ('
+        'SELECT 1 FROM evm_mint m WHERE m.beldex_txid = d.txid '
+        'AND m.output_index = d.out_index)', (frontier, cutoff_ts)).fetchone()[0]
+
+
 def withdrawal(conn, txid):
     return conn.execute('SELECT * FROM bdx_withdrawal WHERE txid = ?', (txid,)).fetchone()
 

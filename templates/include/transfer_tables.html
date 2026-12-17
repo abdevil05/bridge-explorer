@@ -3,7 +3,14 @@
 {% macro status_pill(status) %}
   {% set cls = {'done': 'done', 'waiting': 'waiting', 'pending': 'pending'}.get(status.state, 'unknown') %}
   {% set mark = {'done': '✔', 'waiting': '⏳', 'pending': '◌'}.get(status.state, '?') %}
-  <span class="pill pill-{{ cls }}" title="{{ status.reason or status.label }}">{{ mark }} {{ status.label }}</span>
+  {% if status.stale %}
+    {# Waited past the hour at which the committee's own signer warns.  The pill keeps
+       saying what the state is; the badge beside it says the wait is no longer normal. #}
+    <span class="pill pill-waiting" title="{{ status.reason or status.label }}">{{ mark }} {{ status.label }}</span>
+    <span class="pill pill-bad" title="Unminted for {{ status.waiting_for | reltime(false) }}. The committee's signer warns about a mint that has not landed within an hour.">⚠ overdue</span>
+  {% else %}
+    <span class="pill pill-{{ cls }}" title="{{ status.reason or status.label }}">{{ mark }} {{ status.label }}</span>
+  {% endif %}
 {% endmacro %}
 
 {% macro beldex_tx(txid, label=None) %}

@@ -5,6 +5,8 @@ down, because a silent 1e-9 slip is exactly the kind of thing that only shows up
 it has been summed over a reserve.
 """
 
+import pytest
+
 import cnbase58
 import fmt
 
@@ -149,3 +151,25 @@ def test_negative_amounts_keep_their_sign():
 def test_thousands_separators_appear_above_a_thousand_only():
     assert fmt.bdx(999 * 10**9, tag=False) == '999'
     assert fmt.bdx(1000 * 10**9, tag=False) == '1,000'
+
+
+# --- duration: a configured threshold, not a measured age --------------------------------
+
+@pytest.mark.parametrize('seconds,expected', [
+    (3600, '1 hour'),
+    (7200, '2 hours'),
+    (60, '1 minute'),
+    (1800, '30 minutes'),
+    (86400, '1 day'),
+    (7 * 86400, '7 days'),
+    (5400, '90 minutes'),       # not a round hour: the larger round unit wins
+    (None, ''),
+])
+def test_duration_reads_as_the_interval_someone_chose(seconds, expected):
+    assert fmt.duration(seconds) == expected
+
+
+def test_duration_falls_back_on_reltime_when_nothing_is_round():
+    # 95 seconds is not a whole minute, hour or day, so it gets the approximate form
+    # rather than a wrong round one.
+    assert fmt.duration(95) == fmt.reltime(95, in_ago=False)
