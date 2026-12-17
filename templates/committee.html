@@ -108,9 +108,26 @@
           {% else %}<span class="muted">—</span>{% endif %}
         </td></tr>
     <tr><td class="key">Committee overlap</td>
-        <td>{{ standby.committee_overlap if standby.committee_overlap is defined else '—' }}
-          of at most {{ standby.overlap_limit }}
-          <span class="small muted">members run by operators of the owner's committee</span></td></tr>
+        {% set ov = standby.get('committee_overlap') %}
+        {% set lim = standby.get('overlap_limit') %}
+        <td>{{ ov if ov is not none else '—' }}{% if lim is not none %} of at most {{ lim }}{% endif %}
+          <span class="small muted">members run by operators of the owner's committee</span>
+          {# Over the limit is a safety signal, not a statistic: the standby key exists so
+             that one set of operators cannot lose both keys at once, and overlap is what
+             eats that separation.  Saying "3 of at most 2" in plain text leaves the
+             reader to notice the breach themselves. #}
+          {% if ov is not none and lim %}
+            {% if ov > lim %}
+              <div><span class="pill pill-bad">✘ over the limit</span>
+                <span class="small muted">the standby committee shares more operators with the
+                  owner's committee than the rules allow, so the two keys are less
+                  independent than they are meant to be.</span></div>
+            {% elif ov == lim %}
+              <div><span class="pill pill-waiting">at the limit</span>
+                <span class="small muted">one more shared operator would breach it.</span></div>
+            {% endif %}
+          {% endif %}
+        </td></tr>
   </table>
 
   {% if standby.standby_rounds %}
