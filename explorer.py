@@ -28,10 +28,12 @@ import evm
 import fmt
 import matching
 
-# A network module, if there is one, was imported by the entry point above us; this
-# applies local_config.py on top of it.  See config.load for why the order matters.
-config.load()
-
+# Configuration is NOT loaded here.  It belongs to whichever entry point started us,
+# because it has to happen in one order -- the network module first, local_config.py
+# last -- and only the entry point knows which network this is.  Loading at import time
+# instead meant local_config ran with no network applied, so the documented
+# `config.evm_chains[0][...] = ...` indexed an empty list and killed the process before
+# `--network` had even been read.  See config.load.
 
 app = flask.Flask(__name__)
 app.jinja_options['extensions'] = ['jinja2.ext.loopcontrols']
