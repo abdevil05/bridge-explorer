@@ -291,6 +291,59 @@ def test_backing_check_fails_when_caps_outgrow_the_bond():
     assert rows[0]['ok'] is False
 
 
+# --- an unreadable chain is not an empty one ----------------------------------------
+
+def _reserves(balance=10 * 10**9):
+    return {'registered': True, 'bridge_reserve': True, 'gateway_balance': balance}
+
+
+def test_an_unreadable_chain_makes_the_supply_unknown_not_zero():
+    """The whole point of the reserves page is comparing two independently read numbers.
+
+    If a chain that cannot be read counted as zero supply, a dead RPC endpoint would be
+    indistinguishable from a chain carrying no wBDX, and the difference -- the figure a
+    reader would act on -- would be invented rather than measured.
+    """
+    st = matching.bridge_status(_reserves(), {}, {
+        31337: {'name': 'devnet', 'error': 'connection refused'}})
+    assert st['supply'] == {31337: None}
+    assert st['total_supply'] is None
+    assert st['difference'] is None
+    assert st['supply_complete'] is False
+    assert st['unreadable_chains'] == [31337]
+
+
+def test_one_unreadable_chain_among_several_still_blocks_the_total():
+    """A partial sum is not a reserves figure: it would understate the supply."""
+    st = matching.bridge_status(_reserves(), {}, {
+        56: {'name': 'bsc', 'total_supply': 4 * 10**9},
+        31337: {'name': 'devnet', 'error': 'timeout'}})
+    assert st['supply'] == {56: 4 * 10**9, 31337: None}
+    assert st['total_supply'] is None
+    assert st['difference'] is None
+    assert st['unreadable_chains'] == [31337]
+
+
+def test_every_chain_readable_gives_a_real_difference():
+    st = matching.bridge_status(_reserves(10 * 10**9), {}, {
+        56: {'name': 'bsc', 'total_supply': 4 * 10**9},
+        31337: {'name': 'devnet', 'total_supply': 1 * 10**9}})
+    assert st['total_supply'] == 5 * 10**9
+    assert st['difference'] == 5 * 10**9
+    assert st['supply_complete'] is True
+    assert st['unreadable_chains'] == []
+
+
+def test_a_chain_with_a_genuine_zero_supply_still_counts():
+    """Zero is a real reading; only a missing one is unknown."""
+    st = matching.bridge_status(_reserves(), {}, {
+        31337: {'name': 'devnet', 'total_supply': 0}})
+    assert st['supply'] == {31337: 0}
+    assert st['total_supply'] == 0
+    assert st['difference'] == 10 * 10**9
+    assert st['supply_complete'] is True
+
+
 # --- one chain indexed, not the other ---------------------------------------------------
 
 def test_a_mint_without_an_indexed_deposit_is_still_findable(conn):

@@ -134,3 +134,44 @@ def test_the_note_is_absent_once_both_sides_are_indexed(client, tmp_path):
     conn.commit()
     assert _db.unmatched_release_count(conn) == 0
     assert 'whose burn is not indexed' not in _flat(client.get('/').get_data(as_text=True))
+
+
+def _state_with_unreadable_chain():
+    """live_state() when the EVM endpoint is down: the chain is known, its supply is not."""
+    import matching
+    st = _state()
+    chain_state = {31337: {'chain_id': 31337, 'name': 'devnet',
+                           'contract': '0x' + 'e' * 40,
+                           'error': 'connection refused'}}
+    st['chain_state'] = chain_state
+    st['bridge'] = matching.bridge_status(st['reserves'], None, chain_state)
+    return st
+
+
+@pytest.fixture
+def client_chain_down(client, monkeypatch):
+    import explorer
+    monkeypatch.setattr(explorer, 'live_state',
+                        lambda fresh=False: _state_with_unreadable_chain())
+    return client
+
+
+@pytest.mark.parametrize('url', ['/', '/reserves', '/api/status', '/api/reserves'])
+def test_pages_render_with_a_chain_that_cannot_be_read(client_chain_down, url):
+    """A None difference must not meet a `> 0` in a template."""
+    assert client_chain_down.get(url).status_code == 200
+
+
+def test_the_pages_say_unknown_rather_than_zero(client_chain_down):
+    for url in ('/', '/reserves'):
+        body = _flat(client_chain_down.get(url).get_data(as_text=True))
+        assert 'unknown' in body
+        assert 'could not be read' in body
+
+
+def test_the_api_reports_the_supply_as_unknown(client_chain_down):
+    b = json.loads(client_chain_down.get('/api/status').get_data(as_text=True))['bridge']
+    assert b['total_supply'] is None
+    assert b['difference'] is None
+    assert b['supply_complete'] is False
+    assert b['unreadable_chains'] == [31337]

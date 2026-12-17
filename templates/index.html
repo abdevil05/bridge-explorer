@@ -34,12 +34,21 @@
     </div>
     <div class="bel-label">
       <label>wBDX in existence</label>
-      <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
-      <span class="bel-sub">over {{ b.supply | length }} chain(s)</span>
+      {% if b.supply_complete %}
+        <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
+        <span class="bel-sub">over {{ b.supply | length }} chain(s)</span>
+      {% else %}
+        <span class="bel-number">unknown</span>
+        <span class="bel-sub">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
+      {% endif %}
     </div>
     <div class="bel-label">
       <label>Difference</label>
-      {% if b.registered %}
+      {% if b.registered and b.difference is none %}
+        <span class="bel-number">unknown</span>
+        <span class="bel-sub">the wBDX supply could not be read, so there is nothing to
+          compare the locked BDX against</span>
+      {% elif b.registered %}
         <span class="bel-number">{{ b.difference | bdx(decimals=4) }}</span>
         <span class="bel-sub">
           {% if b.difference > 0 %}deposits confirmed but not yet minted

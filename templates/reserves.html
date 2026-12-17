@@ -21,11 +21,20 @@
     </div>
     <div class="bel-label">
       <label>wBDX supply, all chains</label>
-      <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
+      {% if b.supply_complete %}
+        <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
+      {% else %}
+        <span class="bel-number">unknown</span>
+        <span class="bel-sub">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
+      {% endif %}
     </div>
     <div class="bel-label">
       <label>Difference</label>
-      {% if b.registered %}
+      {% if b.registered and b.difference is none %}
+        <span class="bel-number">unknown</span>
+        <span class="bel-sub">one or more chains could not be read; an unreadable chain is
+          not an empty one, so no comparison is shown</span>
+      {% elif b.registered %}
         <span class="bel-number">{{ b.difference | bdx(decimals=4) }}</span>
         <span class="bel-sub">
           {% if b.difference > 0 %}in flight: deposits confirmed, mints not yet submitted
@@ -39,7 +48,7 @@
     </div>
   </div>
 
-  {% if b.registered and b.difference < 0 %}
+  {% if b.registered and b.difference is not none and b.difference < 0 %}
     <div class="reason" style="background: rgba(197,0,34,0.14); border-left-color: var(--bad-color)">
       <strong>⚠ More wBDX exists than there is BDX locked.</strong> Under normal operation this
       cannot happen: a mint is only signed against a confirmed deposit. Treat it as a live

@@ -315,8 +315,20 @@ def bridge_status(reserves, gateway_info, chain_state):
         s.get('takeover_started_at') for s in chain_state.values())
 
     gateway_balance = int(reserves.get('gateway_balance', 0))
-    supply = {cid: int(s.get('total_supply', 0)) for cid, s in chain_state.items()}
-    total_supply = sum(supply.values())
+
+    # A chain we could not read contributes None, never 0.  This is the proof-of-reserves
+    # number: treating an unreachable chain as an empty one makes a down RPC endpoint
+    # look exactly like a chain with no wBDX on it, and turns the difference -- the one
+    # figure a reader would act on -- into a fabrication.  Unknown has to stay unknown
+    # and say so.
+    supply = {}
+    for cid, st in chain_state.items():
+        raw = st.get('total_supply')
+        supply[cid] = None if st.get('error') or raw is None else int(raw)
+    unreadable = sorted(cid for cid, v in supply.items() if v is None)
+    supply_complete = not unreadable
+    total_supply = sum(v for v in supply.values() if v is not None) if supply_complete \
+        else None
 
     mint_cap_reached = None
     for cid, s in chain_state.items():
@@ -353,10 +365,14 @@ def bridge_status(reserves, gateway_info, chain_state):
         'gateway_balance': gateway_balance,
         'supply': supply,
         'total_supply': total_supply,
+        # Which chains could not be read, so a page can name them instead of implying
+        # the totals below are complete.
+        'unreadable_chains': unreadable,
+        'supply_complete': supply_complete,
         # Positive means more BDX is locked than wBDX exists: deposits confirmed but not
         # yet minted.  Negative would mean wBDX exists that no locked BDX backs, which
         # should never happen and is worth showing loudly if it ever does.
-        'difference': gateway_balance - total_supply,
+        'difference': (gateway_balance - total_supply) if supply_complete else None,
         'epoch_released': released,
         'release_cap': release_cap,
         'release_cap_reached': release_cap_reached,
