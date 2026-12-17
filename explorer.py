@@ -149,6 +149,22 @@ def gateway():
     return _gateway
 
 
+def chain_tip(chain_id):
+    """A chain's current block, or None when it cannot be reached.
+
+    None travels: matching.confirmations turns it into an unknown count rather than
+    zero, so a page says it could not reach the chain instead of asserting that nothing
+    has confirmed.
+    """
+    c = chain(chain_id)
+    if c is None:
+        return None
+    try:
+        return c.tip()
+    except Exception:               # noqa: BLE001 -- an unreachable chain is not an error here
+        return None
+
+
 def index_db():
     return db.readonly(config.database)
 
@@ -406,13 +422,7 @@ def redeem_page(evm_txid, log_index=None, chain_id=None, raw=0):
     transfers = []
     for r in rows:
         cfg = chain_cfg(r['chain_id'])
-        c = chain(r['chain_id'])
-        tip = None
-        if c is not None:
-            try:
-                tip = c.tip()
-            except Exception:       # noqa: BLE001
-                tip = None
+        tip = chain_tip(r['chain_id'])
         t = dict(r)
         t['chain'] = cfg
         t['status'] = matching.redeem_state(
@@ -443,7 +453,7 @@ def release_page(txid, raw=0):
         cfg = chain_cfg(r['chain_id'])
         t = dict(r)
         t['chain'] = cfg
-        t['status'] = matching.redeem_state(r, chain=cfg, tip=None,
+        t['status'] = matching.redeem_state(r, chain=cfg, tip=chain_tip(r['chain_id']),
                                             bridge=state['bridge'], released=True)
         transfers.append(t)
     # dict(), not the sqlite3.Row: the raw view hands this straight to tojson.
@@ -679,7 +689,8 @@ def api_redeem(evm_txid, log_index=None):
     for r in rows:
         cfg = chain_cfg(r['chain_id'])
         item = dict(r)
-        item['status'] = matching.redeem_state(r, chain=cfg, tip=None,
+        item['status'] = matching.redeem_state(r, chain=cfg,
+                                               tip=chain_tip(r['chain_id']),
                                                bridge=state['bridge'])
         out.append(item)
     return _json({'redeems': out})

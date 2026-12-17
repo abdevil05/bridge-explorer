@@ -392,3 +392,36 @@ def test_a_mint_without_its_deposit_reads_as_done_and_says_what_is_missing(conn,
     assert st['state'] == matching.DONE
     assert 'not in this index yet' in st['reason']
     assert row['amount'] is None, 'the deposit amount must not be invented from the mint'
+
+
+# --- an unknown confirmation count --------------------------------------------------
+
+def test_confirmations_are_unknown_not_zero_when_the_tip_is_missing():
+    """Zero is a claim about the chain; None is an admission we did not reach it."""
+    assert matching.confirmations(10, None) is None
+    assert matching.confirmations(None, 10) is None
+    assert matching.confirmations(10, 10) == 1, 'the block counts as one'
+    assert matching.confirmations(10, 12) == 3
+    assert matching.confirmations(10, 9) == 0, 'a tip behind the block is genuinely zero'
+
+
+def test_a_released_redeem_does_not_claim_zero_confirmations(conn, bridge_ok, devnet_chain):
+    """"Released" beside "0 confirmations" is a contradiction the page used to print."""
+    _redeem(conn)
+    _withdrawal(conn)
+    row = db.redeem(conn, EVM_TX, 0)[0]
+    st = matching.redeem_state(row, chain=devnet_chain, tip=None, bridge=bridge_ok)
+    assert st['state'] == matching.DONE
+    assert st['confirmations'] is None
+    note = [s['note'] for s in st['steps'] if s['name'].startswith('Confirmed on')][0]
+    assert 'not known' in note
+    assert '0 confirmations' not in note
+
+
+def test_an_unknown_count_does_not_pass_for_final(conn, bridge_ok, devnet_chain):
+    """Not knowing the depth must never satisfy the confirmation threshold."""
+    _redeem(conn)
+    row = db.redeem(conn, EVM_TX, 0)[0]
+    st = matching.redeem_state(row, chain=devnet_chain, tip=None, bridge=bridge_ok)
+    assert st['final'] is False
+    assert st['confirmations'] is None

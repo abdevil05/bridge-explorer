@@ -24,8 +24,10 @@
       <tr><td class="key">Burn transaction</td>
           <td>{{ t.evm_tx(r.chain, r.tx_hash, r.tx_hash) }}
               <span class="muted small">log {{ r.log_index }}, block {{ r.block_number }} ·
-              {{ r.status.confirmations }} confirmation{{ '' if r.status.confirmations == 1 else 's' }}{%
-                if r.status.confirmations < r.status.needed %}, {{ r.status.needed }} needed{% endif %}</span></td></tr>
+              {% if r.status.confirmations is none %}confirmations not known
+              {%- else %}{{ r.status.confirmations }} confirmation{{ '' if r.status.confirmations == 1 else 's' }}
+                {%- if r.status.confirmations < r.status.needed %}, {{ r.status.needed }} needed{% endif %}
+              {%- endif %}</span></td></tr>
       <tr><td class="key">Burned by</td><td>{{ t.evm_addr(r.chain, r.from_addr) }}</td></tr>
       <tr><td class="key">wBDX burned</td><td>{{ r.amount | wbdx }}</td></tr>
       {% if r.fee is not none %}

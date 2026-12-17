@@ -26,8 +26,16 @@ UNKNOWN = 'unknown'        # not in the index at all
 
 
 def confirmations(height, tip):
-    """Blocks on top of `height`, counting the block itself as one."""
-    if height is None or tip is None or tip < height:
+    """Blocks on top of `height`, counting the block itself as one.
+
+    None when it cannot be worked out -- no block, or no tip because the chain could not
+    be reached.  Returning 0 for that would read as "not confirmed yet", which is a claim
+    about the chain rather than an admission that we did not reach it, and on a released
+    transfer it produced the plain contradiction "Released, 0 confirmations".
+    """
+    if height is None or tip is None:
+        return None
+    if tip < height:
         return 0
     return tip - height + 1
 
@@ -139,6 +147,13 @@ def deposit_state(dep, *, frontier, tip, bridge):
     }
 
 
+def _confs_text(confs, chain_name):
+    """The confirmation note for a step, which has to admit when it does not know."""
+    if confs is None:
+        return 'confirmation count not known: {} was not reachable'.format(chain_name)
+    return '{} confirmation{}'.format(confs, '' if confs == 1 else 's')
+
+
 def redeem_state(red, *, chain, tip, bridge, released=None):
     """Where one redeem → release transfer stands.
 
@@ -153,7 +168,7 @@ def redeem_state(red, *, chain, tip, bridge, released=None):
     block = red['block_number']
     confs = confirmations(block, tip)
     need = int(chain.get('confirmations', 12))
-    final = confs >= need
+    final = confs is not None and confs >= need
 
     if red['release_txid']:
         return {
@@ -166,7 +181,7 @@ def redeem_state(red, *, chain, tip, bridge, released=None):
             'steps': _steps([
                 ('wBDX burned', True, '{} block {}'.format(chain['name'], block)),
                 ('Confirmed on {}'.format(chain['name']), True,
-                 '{} confirmations'.format(confs)),
+                 _confs_text(confs, chain['name'])),
                 ('Signed by the committee', True, 'implied by the release below'),
                 ('BDX released', True, None),
             ]),
@@ -187,7 +202,7 @@ def redeem_state(red, *, chain, tip, bridge, released=None):
             'steps': _steps([
                 ('wBDX burned', True, '{} block {}'.format(chain['name'], block)),
                 ('Confirmed on {}'.format(chain['name']), True,
-                 '{} confirmations'.format(confs)),
+                 _confs_text(confs, chain['name'])),
                 ('Signed by the committee', True, 'implied by the release'),
                 ('BDX released', True, 'transaction not indexed yet'),
             ]),
@@ -221,7 +236,7 @@ def redeem_state(red, *, chain, tip, bridge, released=None):
         'steps': _steps([
             ('wBDX burned', True, '{} block {}'.format(chain['name'], block)),
             ('Confirmed on {}'.format(chain['name']), True,
-             '{} confirmations'.format(confs)),
+             _confs_text(confs, chain['name'])),
             ('Signed by the committee', False, 'not observable from outside'),
             ('BDX released', False, _release_wait_reason(red, bridge)),
         ]),
