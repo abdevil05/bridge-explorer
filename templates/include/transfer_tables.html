@@ -55,7 +55,7 @@
 </table>
 {% endmacro %}
 
-{% macro redeems_table(redeems) %}
+{% macro redeems_table(redeems, unmatched_releases=0) %}
 <table class="Table">
   <thead><tr>
     <th>Redeem (EVM)</th><th>Chain</th><th>Burned</th>
@@ -73,7 +73,17 @@
       <td class="small muted">{{ r.timestamp | ago if r.timestamp else '' }}</td>
     </tr>
   {% else %}
-    <tr><td colspan="7" class="empty">No redeems indexed yet.</td></tr>
+    <tr><td colspan="7" class="empty">No redeems indexed yet.
+      {% if unmatched_releases %}
+        {# Without this the page contradicts its own footer, which counts the
+           withdrawals: this table is anchored on the EVM burn, so a release whose
+           burn has not been indexed has nowhere to appear. #}
+        <div class="small muted">The index does hold {{ unmatched_releases }}
+          gateway release{{ '' if unmatched_releases == 1 else 's' }} whose burn is not
+          indexed — the EVM side is behind, unreachable, or not configured. Paste the
+          release's Beldex transaction id, or the burn's hash, to see it.</div>
+      {% endif %}
+    </td></tr>
   {% endfor %}
   </tbody>
 </table>

@@ -255,6 +255,7 @@ def home(refresh=None, page=0):
         'index.html', refresh=refresh, page=page, state=state,
         deposits=deposits, redeems=redeems, committee=committee,
         cursors=cursors, counts=db.counts(conn),
+        unmatched_releases=db.unmatched_release_count(conn),
         backing=matching.backing_check(state['bridge'], state['chain_state']))
 
 
@@ -294,6 +295,10 @@ def search():
             return flask.redirect(flask.url_for(
                 'deposit_page', txid=m['beldex_txid'],
                 out_index=m['output_index']), code=302)
+        paid = db.releases_by_ref(conn, tx)
+        if paid:
+            return flask.redirect(flask.url_for(
+                'release_page', txid=paid[0]['txid']), code=302)
 
     if fmt.is_beldex_txid(value):
         txid = value.lower()
@@ -375,6 +380,12 @@ def redeem_page(evm_txid, log_index=None, chain_id=None, raw=0):
     conn = index_db()
     rows = db.redeem(conn, evm_txid, log_index, chain_id)
     if not rows:
+        # The burn is not indexed.  If a gateway release names it, the user is asking
+        # about a transfer we do know the end of, so show them that rather than nothing.
+        paid = db.releases_by_ref(conn, evm_txid, log_index, chain_id)
+        if paid:
+            return flask.redirect(
+                flask.url_for('release_page', txid=paid[0]['txid']), code=302)
         return flask.render_template('not_found.html', state=state, value=evm_txid,
                                      kind='evm_tx'), 404
 
@@ -650,8 +661,15 @@ def api_deposit(txid, out_index=None):
 @app.route('/api/transfer/redeem/<evmtx:evm_txid>/<int:log_index>')
 def api_redeem(evm_txid, log_index=None):
     state = live_state()
-    rows = db.redeem(index_db(), fmt.hex0x(evm_txid), log_index)
+    conn = index_db()
+    evm_txid = fmt.hex0x(evm_txid)
+    rows = db.redeem(conn, evm_txid, log_index)
     if not rows:
+        paid = db.releases_by_ref(conn, evm_txid, log_index)
+        if paid:
+            return _json({'redeems': [], 'releases': [dict(w) for w in paid],
+                          'note': 'the burn itself is not in this index; these are the '
+                                  'gateway releases that name it'})
         return _json({'error': 'no such redeem'}, 404)
     out = []
     for r in rows:

@@ -306,6 +306,32 @@ def test_a_mint_without_an_indexed_deposit_is_still_findable(conn):
     assert db.mints_by_tx(conn, EVM_TX)[0]['beldex_txid'] == MINT_TXID
 
 
+def test_a_release_without_its_indexed_burn_is_still_findable_by_the_evm_hash(conn):
+    """The mirror of the case above, on the redeem side.
+
+    A user who redeemed holds the EVM transaction hash, not the Beldex release txid.  The
+    redeem joins start from `evm_redeem`, so with only the Beldex side indexed -- an EVM
+    node that is down, behind, or not configured -- that hash finds nothing, even though
+    the release naming it is sitting in the index and is the half the user wants: proof
+    they were paid.  `releases_by_ref` reads the ref straight off the withdrawal.
+    """
+    _withdrawal(conn)
+    assert db.redeem(conn, EVM_TX) == [], 'the burn itself is deliberately not indexed'
+    rows = db.releases_by_ref(conn, EVM_TX)
+    assert len(rows) == 1
+    assert rows[0]['txid'] == OTHER_TXID
+    assert rows[0]['ref_chain_id'] == 31337
+
+
+def test_releases_by_ref_distinguishes_log_index_and_chain(conn):
+    """Two burns can share a transaction hash; only the whole ref identifies one."""
+    _withdrawal(conn, txid=MINT_TXID, ref=(31337, EVM_TX, 0))
+    _withdrawal(conn, txid=OTHER_TXID, ref=(31337, EVM_TX, 1))
+    assert len(db.releases_by_ref(conn, EVM_TX)) == 2
+    assert db.releases_by_ref(conn, EVM_TX, 1)[0]['txid'] == OTHER_TXID
+    assert db.releases_by_ref(conn, EVM_TX, 1, 56) == [], 'wrong chain must not match'
+
+
 def test_a_mint_without_its_deposit_reads_as_done_and_says_what_is_missing(conn, bridge_ok):
     _mint(conn)
     row = db.mint_as_transfer(db.mints_for_deposit(conn, MINT_TXID, 0)[0])

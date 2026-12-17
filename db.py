@@ -455,6 +455,33 @@ def release_by_txid(conn, txid):
         _REDEEM_SELECT + ' WHERE w.txid = ? ORDER BY r.log_index', (txid,)).fetchall()
 
 
+def releases_by_ref(conn, tx_hash, log_index=None, chain_id=None):
+    """Gateway withdrawals that name this EVM burn, straight off `gateway_release_ref`.
+
+    `release_by_txid` reads the joined view, so it answers only once the burn itself has
+    been indexed.  This one asks the Beldex side alone: beldexd records the ref in the
+    release's tx_extra, so the explorer can still say "you were paid, in this release"
+    while the EVM chain is unreachable, lagging, or simply not configured.
+    """
+    sql = 'SELECT * FROM bdx_withdrawal WHERE ref_evm_txid = ?'
+    args = [tx_hash]
+    if log_index is not None:
+        sql += ' AND ref_log_index = ?'
+        args.append(log_index)
+    if chain_id is not None:
+        sql += ' AND ref_chain_id = ?'
+        args.append(chain_id)
+    return conn.execute(sql + ' ORDER BY ref_log_index', args).fetchall()
+
+
+def unmatched_release_count(conn):
+    """Releases indexed whose EVM burn is not, so they appear in no redeem table."""
+    return conn.execute(
+        'SELECT COUNT(*) FROM bdx_withdrawal w WHERE w.ref_evm_txid IS NOT NULL AND NOT '
+        'EXISTS (SELECT 1 FROM evm_redeem r WHERE r.chain_id = w.ref_chain_id '
+        'AND r.tx_hash = w.ref_evm_txid AND r.log_index = w.ref_log_index)').fetchone()[0]
+
+
 def withdrawal(conn, txid):
     return conn.execute('SELECT * FROM bdx_withdrawal WHERE txid = ?', (txid,)).fetchone()
 
