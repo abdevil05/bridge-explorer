@@ -339,13 +339,23 @@ def search():
 
 
 def _describe_query(value):
-    """What the user most likely typed, so the not-found page can say something useful."""
-    if fmt.is_evm_tx(value):
-        return 'evm_tx'
+    """What the user most likely typed, so the not-found page can say something useful.
+
+    A Beldex transaction id and an EVM transaction hash are both 32 bytes, so bare hex
+    is genuinely ambiguous and only the `0x` tells them apart.  Asking `is_evm_tx` first
+    therefore described *every* unfound Beldex txid as an EVM hash -- and the page then
+    offered EVM reasons to someone who had just deposited BDX.  The search itself tries
+    both and is unaffected; this only picks which explanation to print, so it goes with
+    the prefix the user actually typed and the page says the other kind is possible.
+    """
     if fmt.is_evm_address(value):
         return 'evm_address'
+    if str(value or '').strip().lower().startswith('0x') and fmt.is_evm_tx(value):
+        return 'evm_tx'
     if fmt.is_beldex_txid(value):
         return 'beldex_txid'
+    if fmt.is_evm_tx(value):
+        return 'evm_tx'
     if fmt.is_beldex_address(value):
         return 'beldex_address'
     return 'unknown'

@@ -254,3 +254,31 @@ def test_a_memoless_deposit_is_not_called_overdue(client, tmp_path, monkeypatch)
     page = _flat(client.get('/deposit/' + DEP + '/1').get_data(as_text=True))
     assert 'Overdue' not in page
     assert 'no bridge memo' in page
+
+
+def test_an_unfound_beldex_txid_is_not_called_an_evm_hash(client):
+    """The moment a user is most anxious is the moment this page was least useful.
+
+    A Beldex transaction id and an EVM transaction hash are both 32 bytes, and only the
+    `0x` tells them apart.  Checking for an EVM hash first meant someone who had just
+    deposited BDX, pasted the id their wallet gave them and found nothing was told it
+    looked like an EVM transaction hash and offered EVM reasons -- none of which was the
+    actual one, that their deposit was still in the mempool.
+    """
+    absent = '0123456789abcdef' * 4          # not any id the fixtures hold
+    r = client.get('/search?value=' + absent)
+    assert r.status_code == 404
+    body = _flat(r.get_data(as_text=True))
+    assert 'looks like a Beldex transaction id' in body
+    assert 'looks like an EVM transaction hash' not in body
+    # The likeliest reason has to be the first one offered, not a footnote.
+    assert 'may not be in a block yet' in body
+    assert body.index('may not be in a block yet') < body.index('not have paid the bridge gateway')
+
+
+def test_an_evm_hash_with_its_prefix_is_still_described_as_one(client):
+    r = client.get('/search?value=0x' + '0123456789abcdef' * 4)
+    assert r.status_code == 404
+    body = _flat(r.get_data(as_text=True))
+    assert 'looks like an EVM transaction hash' in body
+    assert 'looks like a Beldex transaction id' not in body

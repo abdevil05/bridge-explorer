@@ -9,12 +9,18 @@
   {% if kind == 'beldex_txid' %}
     <p>That looks like a Beldex transaction id, but the index holds no deposit or release for it.</p>
     <ul>
+      <li><strong>It may not be in a block yet.</strong> If you have just sent it, this is
+        almost always the reason: this explorer reads blocks, not the mempool, so a deposit
+        appears only once a block carries it. Wait for the next block and reload.</li>
+      <li>It may be a block old but not yet scanned: the indexer scans forward, so a transfer
+        appears a few seconds after its block. The <a href="/">overview</a> shows how far it
+        has read.</li>
       <li>The transaction may not have paid the bridge gateway at all.</li>
-      <li>It may be too recent: the indexer scans forward, so a transfer appears a few seconds
-        after its block.</li>
-      <li>It may be older than the index. Check the indexer's cursor on the
-        <a href="/">overview</a>.</li>
+      <li>It may be older than the index, below the height the indexer started from.</li>
     </ul>
+    <p class="small muted">A Beldex transaction id and an EVM transaction hash are both 64 hex
+      characters, so this could also be an EVM hash typed without its <code>0x</code>. Either way
+      it was looked for on both chains.</p>
   {% elif kind == 'evm_tx' %}
     <p>That looks like an EVM transaction hash, but no mint or redeem in the index came from it.</p>
     <ul>
