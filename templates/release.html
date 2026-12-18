@@ -3,7 +3,6 @@
 {% block title %}Release · {% endblock %}
 
 {% block content %}
-<div class="Wrapper">
   <h2>Gateway withdrawal (release)</h2>
   <p class="mono hash">{{ txid }}</p>
 
@@ -53,5 +52,4 @@
     The recipient is not shown here because the Beldex chain does not record it: a release spends
     to one-time output keys. The destination address comes from the EVM burn above.
   </div>
-</div>
 {% endblock %}

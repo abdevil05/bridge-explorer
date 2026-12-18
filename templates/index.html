@@ -2,8 +2,34 @@
 {% import "include/transfer_tables.html" as t %}
 
 {% block content %}
-<div class="Wrapper">
   {% set b = state.bridge %}
+
+  {# The blockchain explorer's home pattern: the logo alone in the header, and the page
+     naming itself here, with the search under it and the quick links below. #}
+  <div class="hero home-hero">
+    <h1 class="hero-title">Bridge Explorer</h1>
+    <p class="hero-note">
+      BDX &#8596; wBDX transfers, reserves and the signing committee.
+      {%- if state.frontier is not none %} Beldex finality: block {{ state.frontier }}.{% endif %}
+    </p>
+    <form action="/search" method="get" class="page-search">
+      <input type="text" name="value" value="{{ value or '' }}" required pattern=".*\S.*"
+             title="Enter a search value." spellcheck="false"
+             aria-label="Search by Beldex transaction id, EVM transaction hash, EVM address or Beldex address"
+             placeholder="Beldex txid, EVM tx hash, EVM address or Beldex address">
+      <input type="submit" value="SEARCH">
+    </form>
+  </div>
+
+  <div class="chips">
+    {% if config.autorefresh_option %}
+      {% if refresh %}<a href="/">Autorefresh: {{ refresh }}s</a>
+      {% else %}<a href="/autorefresh/15">Autorefresh: OFF</a>{% endif %}
+    {% endif %}
+    <a href="/reserves">Proof of reserves</a>
+    <a href="/committee">Signing committee</a>
+    <a href="/api/status">JSON API</a>
+  </div>
 
   <div class="status-banner state-{{ b.state }}">
     <span class="big">{{ {'active': '🟢', 'paused': '⏸', 'takeover': '🔁', 'frozen': '🧊'}.get(b.state, '❔') }}</span>
@@ -25,113 +51,123 @@
     </div>
   </div>
 
-  <h3>Proof of reserves</h3>
-  <div class="myflex">
-    <div class="bel-label">
-      <label>BDX locked in the gateway</label>
-      <span class="bel-number">{{ b.gateway_balance | bdx(decimals=4) }}</span>
-      <span class="bel-sub">{{ state.gateway | ellipsize(10, 8) if state.gateway else 'no gateway' }}</span>
-    </div>
-    <div class="bel-label">
-      <label>wBDX in existence</label>
-      {% if b.supply_complete %}
-        <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
-        <span class="bel-sub">over {{ b.supply | length }} chain(s)</span>
+  {# One dense grid of headline figures, the way the blockchain explorer's home page
+     does it: no heading above it, the groups told apart by their labels alone. The
+     links that used to sit under each group are in the chips row at the top. #}
+  <div class="stat-grid">
+    <div class="stat-card">
+      <span class="label">Beldex height</span>
+      <span class="value">{{ state.tip if state.tip is not none else '—' }}</span>
+      {% if state.frontier is not none %}
+        <span class="note">final at {{ state.frontier }} ({{ state.frontier_source }})</span>
       {% else %}
-        <span class="bel-number">unknown</span>
-        <span class="bel-sub">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
+        <span class="note">no checkpoint reported</span>
       {% endif %}
     </div>
-    <div class="bel-label">
-      <label>Difference</label>
+    <div class="stat-card">
+      <span class="label">BDX locked in the gateway</span>
+      <span class="value">{{ b.gateway_balance | bdx(decimals=4) }}</span>
+      <span class="note">{{ state.gateway | ellipsize(10, 8) if state.gateway else 'no gateway' }}</span>
+    </div>
+    <div class="stat-card">
+      <span class="label">wBDX in existence</span>
+      {% if b.supply_complete %}
+        <span class="value">{{ b.total_supply | wbdx(decimals=4) }}</span>
+        <span class="note">over {{ b.supply | length }} chain(s)</span>
+      {% else %}
+        <span class="value">unknown</span>
+        <span class="note">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
+      {% endif %}
+    </div>
+    <div class="stat-card">
+      <span class="label">Difference</span>
       {% if b.registered and b.difference is none %}
-        <span class="bel-number">unknown</span>
-        <span class="bel-sub">the wBDX supply could not be read, so there is nothing to
-          compare the locked BDX against</span>
+        <span class="value">unknown</span>
+        <span class="note">the wBDX supply could not be read</span>
       {% elif b.registered %}
-        <span class="bel-number">{{ b.difference | bdx(decimals=4) }}</span>
-        <span class="bel-sub">
+        <span class="value">{{ b.difference | bdx(decimals=4) }}</span>
+        <span class="note">
           {% if b.difference > 0 %}deposits confirmed but not yet minted
           {% elif b.difference == 0 %}exactly backed
           {% else %}⚠ more wBDX than locked BDX{% endif %}
         </span>
       {% else %}
-        <span class="bel-number">—</span>
-        <span class="bel-sub">no gateway to compare against</span>
+        <span class="value">—</span>
+        <span class="note">no gateway to compare against</span>
       {% endif %}
     </div>
-    <div class="bel-label">
-      <label>Slashable backing</label>
+    <div class="stat-card">
+      <span class="label">Slashable backing</span>
       {% if b.slashable_backing %}
-        <span class="bel-number">{{ b.slashable_backing | bdx(decimals=0) }}</span>
-        <span class="bel-sub">{{ b.committee_threshold }} seats × {{ b.bridge_bond | bdx(decimals=0) }}</span>
+        <span class="value">{{ b.slashable_backing | bdx(decimals=0) }}</span>
+        <span class="note">{{ b.committee_threshold }} seats × {{ b.bridge_bond | bdx(decimals=0) }}</span>
       {% else %}
-        <span class="bel-number">—</span>
-        <span class="bel-sub">no gateway</span>
+        <span class="value">—</span>
+        <span class="note">no gateway</span>
       {% endif %}
     </div>
-  </div>
-  <p class="small muted">
-    Locked BDX should equal wBDX supply, apart from transfers in flight.
-    <a href="/reserves">Full reserves page →</a>
-  </p>
-
-  <div class="TitleDivider"></div>
-
-  <h3>Caps and windows</h3>
-  <div class="myflex">
-    <div class="bel-label" style="text-align:left">
-      <label>Gateway release window</label>
+    <div class="stat-card">
+      <span class="label">Committee epoch</span>
+      <span class="value">{{ committee.epoch if committee else '—' }}</span>
+      {% if committee %}<span class="note">{{ committee.threshold }} of {{ committee.size }} must sign</span>{% endif %}
+    </div>
+    {% for cid, cs in state.chain_state.items() %}
+      {% if not cs.error %}
+        <div class="stat-card">
+          <span class="label">{{ cs.name }} signer</span>
+          <span class="value mono small">{{ cs.current_signer | ellipsize(8, 6) }}</span>
+          <span class="note">key epoch {{ cs.key_epoch }}</span>
+        </div>
+      {% endif %}
+    {% endfor %}
+    <div class="stat-card">
+      <span class="label">Gateway release window</span>
       {{ t.meter(b.epoch_released, b.release_cap) }}
-      <span class="bel-sub">
+      <span class="note">
         {% if b.window_id is not none %}window {{ b.window_id }} · {{ b.window_blocks }} blocks ·
           at most {{ b.release_per_tx_max | bdx(decimals=0) }} per withdrawal
         {% else %}no bridge gateway on this chain{% endif %}</span>
     </div>
     {% for cid, cs in state.chain_state.items() %}
-      <div class="bel-label" style="text-align:left">
-        <label>{{ cs.name }} mint window</label>
+      <div class="stat-card">
+        <span class="label">{{ cs.name }} mint window</span>
         {% if cs.error %}
-          <span class="bel-sub">unreachable: {{ cs.error | ellipsize(60, 0) }}</span>
+          <span class="note">unreachable: {{ cs.error | ellipsize(60, 0) }}</span>
         {% else %}
           {{ t.meter(cs.minted_this_window, cs.window_mint_cap, unit='wbdx') }}
-          <span class="bel-sub">
+          <span class="note">
             at most {{ cs.per_tx_max | wbdx(decimals=0) }} per mint ·
             window of {{ cs.epoch_seconds }}s{% if cs.window_stale %} · nothing minted this window{% endif %}
           </span>
         {% endif %}
       </div>
     {% endfor %}
-  </div>
-
-  <div class="TitleDivider"></div>
-
-  <h3>Signing committee</h3>
-  <div class="myflex">
-    <div class="bel-label">
-      <label>Committee epoch</label>
-      <span class="bel-number">{{ committee.epoch if committee else '—' }}</span>
-      <span class="bel-sub">{{ committee.threshold }} of {{ committee.size }} must sign</span>
+    <div class="stat-card">
+      <span class="label">Transfers indexed</span>
+      <span class="value">{{ counts.deposits + counts.redeems }}</span>
+      <span class="note">{{ counts.deposits }} deposits · {{ counts.redeems }} redeems</span>
     </div>
-    {% for cid, cs in state.chain_state.items() %}
-      {% if not cs.error %}
-      <div class="bel-label">
-        <label>{{ cs.name }} signer</label>
-        <span class="bel-number mono small">{{ cs.current_signer | ellipsize(8, 6) }}</span>
-        <span class="bel-sub">key epoch {{ cs.key_epoch }}</span>
-      </div>
-      {% endif %}
-    {% endfor %}
   </div>
-  <p class="small muted"><a href="/committee">Committee, seats and standby →</a></p>
 
-  <div class="TitleDivider"></div>
+  {# The blockchain explorer puts every table in a panel with a head, so the title and
+     its count sit on the panel's own border rather than floating above it. #}
+  <div class="panel">
+    <div class="panel-head">
+      <h2 class="title">Latest deposits → mints</h2>
+      <span class="spacer"></span>
+      <span class="meta">{{ counts.deposits }} indexed</span>
+    </div>
+    {{ t.deposits_table(deposits) }}
+  </div>
 
-  <h3>Latest deposits → mints</h3>
-  {{ t.deposits_table(deposits) }}
-
-  <h3>Latest redeems → releases</h3>
-  {{ t.redeems_table(redeems, unmatched_releases) }}
+  <div class="panel">
+    <div class="panel-head">
+      <h2 class="title">Latest redeems → releases</h2>
+      <span class="spacer"></span>
+      <span class="meta">{{ counts.redeems }} indexed</span>
+    </div>
+    {{ t.redeems_table(redeems, unmatched_releases) }}
+  </div>
 
   <div class="pages">
     {% if page > 0 %}<a href="/page/{{ page - 1 }}">← newer</a>{% endif %}
@@ -156,5 +192,4 @@
       <br>Beldex finality: block {{ state.frontier }} ({{ state.frontier_source }}).
     {% endif %}
   </div>
-</div>
 {% endblock %}

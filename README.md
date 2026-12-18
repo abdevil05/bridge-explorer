@@ -8,10 +8,17 @@ It is a sister site to the [Beldex blockchain explorer](https://github.com/Belde
 and is built the same way — Python 3, Flask, Jinja2 templates, one stylesheet, no JS
 framework — with one difference that shapes everything else.
 
-It wears that explorer's `design-revamp` design system, so the two sites read as one: a
-near-black canvas under a dot grid, Michroma for display type and Space Mono for the
-rest, square corners, one green accent. The pages are server-rendered Jinja rather than
-that branch's React, but the tokens, type scale and component shapes are its.
+It does not merely resemble that explorer: `static/style.css` **is** that explorer's
+stylesheet, copied verbatim from <https://explorer.beldex.io/static/style.css>, with the
+bridge-only components appended below a marked line. Everything the two sites share --
+the topbar and its network switch, the logo header and site-nav, panels, stat cards,
+tables, buttons, the footer -- is therefore identical rather than similar, down to the
+type sizes and the tracking, and an upstream change to the design system carries through
+here by re-copying one file.
+
+Only what the blockchain explorer has no concept of is ours: a transfer's state pill and
+its four-step timeline, the cap meters and the reserves chart. Those are written in the
+same idiom and reuse the same tokens.
 
 The two display fonts are loaded from Google Fonts, exactly as the blockchain explorer
 loads them. If you would rather a visitor's browser not reach Google at all, drop the two

@@ -1,8 +1,14 @@
-{# Base template: header, navigation, the network strip, and the footer.
+{# Base template: topbar, header, navigation and footer.
 
-   The shell follows the Beldex blockchain explorer's design-revamp branch, so the two
-   sites read as one: a sticky near-black header over a dot-grid canvas, Michroma for
-   display type and Space Mono for the rest. #}
+   The shell is the Beldex blockchain explorer's, element for element -- the same topbar
+   with its network switch, the same logo header with its site-nav, the same Wrapper and
+   footer -- so the two sites are one site with two sections rather than two sites that
+   resemble each other.  static/style.css is that explorer's stylesheet copied verbatim,
+   with the bridge-only components appended; the markup here has to match it class for
+   class or none of its rules land.
+
+   Following its pattern, the header carries the logo alone and the page says which
+   explorer it is in the hero title. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -14,82 +20,98 @@
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='logo.svg') }}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Michroma&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap">
+  <link href="https://fonts.googleapis.com/css2?family=Michroma&family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" type="text/css" href="{{ url_for('static', filename='style.css') }}">
   {% if refresh %}<meta http-equiv="refresh" content="{{refresh}}">{% endif %}
 </head>
 <body>
 
-<header id="header">
-  <div class="Wrapper">
-    <div id="header-content">
-      <h1 class="Header">
-        <a href="/"><img src="{{ url_for('static', filename='logo.svg') }}" alt="Beldex"></a>
-        <span class="sitename">Bridge Explorer</span>
-      </h1>
-      <form action="/search" method="get" class="top-search">
-        <input type="text" name="value" value="{{ value or '' }}" spellcheck="false"
-               placeholder="Beldex txid, EVM tx hash, EVM address or Beldex address">
-        <input type="submit" class="PageButton" value="SEARCH">
+{% set b = state.bridge %}
+<div id="topbar">
+  <div class="topbar-inner">
+    {% if state.tip is not none %}
+      <span class="topbar-item" title="Beldex chain height">Height:
+        <span class="topbar-price">{{ state.tip }}</span></span>
+    {% endif %}
+    {% for cid, cs in (state.chain_state or {}).items() %}
+      <span class="topbar-item dim-item" title="wBDX in existence on {{ cs.name }}">{{ cs.name }}:
+        {%- if cs.error %} <span class="topbar-down">unreachable</span>
+        {%- elif cs.total_supply is not none %} <span class="topbar-price">{{ cs.total_supply | wbdx(decimals=2) }}</span>
+        {%- else %} <span class="topbar-item">unknown</span>{% endif %}</span>
+    {% endfor %}
+    {% if b and b.state_label %}
+      <span class="topbar-item dim-item">Bridge:
+        {%- if b.state == 'active' %} <span class="topbar-price">{{ b.state_label }}</span>
+        {%- else %} <span class="topbar-down">{{ b.state_label }}</span>{% endif %}</span>
+    {% endif %}
+
+    <span class="topbar-spacer"></span>
+
+    {% if request.endpoint != 'home' %}
+      <form action="/search" method="get" class="topbar-search">
+        <button type="submit" class="ts-icon" aria-label="Search" title="Search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
+            <circle cx="10.5" cy="10.5" r="6.5"></circle>
+            <path d="m16 16 4.5 4.5"></path>
+          </svg>
+        </button>
+        <input type="text" name="value" value="{{ value or '' }}" required pattern=".*\S.*"
+               title="Enter a search value." spellcheck="false"
+               aria-label="Search by Beldex transaction id, EVM transaction hash, EVM address or Beldex address"
+               placeholder="Search deposits, redeems, addresses">
       </form>
-    </div>
+    {% endif %}
 
-    <div class="netstrip">
-      {% set b = state.bridge %}
-      <span class="eyebrow">{{ (state.info.nettype or 'unknown') | capitalize }}</span>
-      {% if state.tip is not none %}
-        <span class="sep">/</span><span>Beldex height {{ state.tip }}</span>
-      {% endif %}
-      {% for cid, cs in (state.chain_state or {}).items() %}
-        <span class="sep">/</span>
-        <span>{{ cs.name }}
-          {%- if cs.error %} unreachable
-          {%- elif cs.total_supply is defined %} {{ cs.total_supply | wbdx(decimals=2) }}{% endif %}</span>
-      {% endfor %}
-      {% if b and b.state_label %}
-        <span class="sep">/</span>
-        <span class="pill pill-{{ 'done' if b.state == 'active' else 'bad' if b.state in ('paused','frozen') else 'waiting' }}">{{ b.state_label }}</span>
-      {% endif %}
-    </div>
+    <details class="net-switch">
+      <summary>&#9672; {{ (state.info.nettype or 'unknown') | capitalize }}</summary>
+      <div class="net-menu">
+        {% for label, url, net in [('Mainnet', config.mainnet_url, 'mainnet'),
+                                   ('Testnet', config.testnet_url, 'testnet'),
+                                   ('Devnet',  config.devnet_url,  'devnet')] %}
+          {% if url or state.info.nettype == net %}
+            <div class="net-row">
+              <a class="net-item{{ ' current' if state.info.nettype == net }}"
+                 href="{{ url or '/' }}">{{ label }}</a>
+            </div>
+          {% endif %}
+        {% endfor %}
+        {% if config.beldex_explorer_url %}
+          <div class="net-row">
+            <a class="net-item" href="{{ config.beldex_explorer_url }}">Blockchain explorer &#8599;</a>
+          </div>
+        {% endif %}
+      </div>
+    </details>
+  </div>
+</div>
 
-    <nav class="mainnav">
-      <span class="beldex-border{{ ' here' if request.endpoint == 'home' }}"><a href="/">Overview</a></span>
-      <span class="beldex-border{{ ' here' if request.endpoint == 'reserves' }}"><a href="/reserves">Reserves</a></span>
-      <span class="beldex-border{{ ' here' if request.endpoint == 'committee' }}"><a href="/committee">Committee</a></span>
-      <span class="beldex-border{{ ' here' if request.endpoint == 'events' }}"><a href="/events">Events</a></span>
-      {% if config.beldex_explorer_url %}
-        <span class="beldex-border"><a href="{{ config.beldex_explorer_url }}">Blockchain</a></span>
-      {% endif %}
-      {% if config.autorefresh_option and request.endpoint == 'home' %}
-        <span class="beldex-border">
-          {% if refresh %}<a href="/">Autorefresh {{refresh}}s</a>
-          {% else %}<a href="/autorefresh/15">Autorefresh off</a>{% endif %}
-        </span>
-      {% endif %}
-      {% if config.mainnet_url and state.info.nettype != 'mainnet' %}
-        <span class="beldex-border"><a href="{{ config.mainnet_url }}">Mainnet</a></span>{% endif %}
-      {% if config.testnet_url and state.info.nettype != 'testnet' %}
-        <span class="beldex-border"><a href="{{ config.testnet_url }}">Testnet</a></span>{% endif %}
-      {% if config.devnet_url and state.info.nettype != 'devnet' %}
-        <span class="beldex-border"><a href="{{ config.devnet_url }}">Devnet</a></span>{% endif %}
+<div id="header" class="Wrapper">
+  <div id="header-content">
+    <h1 class="Header">
+      <a href="/"><img src="{{ url_for('static', filename='logo.svg') }}" alt="Beldex"></a>
+    </h1>
+    <nav class="site-nav">
+      <a href="/"          class="{{ 'active' if request.endpoint == 'home' }}">Explorer</a>
+      <a href="/reserves"  class="{{ 'active' if request.endpoint == 'reserves' }}">Reserves</a>
+      <a href="/committee" class="{{ 'active' if request.endpoint == 'committee' }}">Committee</a>
+      <a href="/events"    class="{{ 'active' if request.endpoint == 'events' }}">Events</a>
     </nav>
   </div>
-</header>
+</div>
 
-<main id="content" class="dotfield">
+<div class="Wrapper">
   {% block content %}{% endblock %}
-</main>
+</div>
 
-<footer id="footer">
-  <div class="Wrapper">
-    <p class="bel-footer small">
-      <span><a href="https://github.com/abdevil05/bridge-explorer">Source code</a></span>
-      <span>/ Explorer revision {{ server.revision }}</span>
-      {% if state.info.version %}<span>/ beldexd {{ state.info.version }}</span>{% endif %}
-      <span>/ <a href="/api/status">JSON API</a></span>
-    </p>
-  </div>
-</footer>
+<div id="footer" class="Wrapper">
+  <div class="TitleDivider" style="margin-top: 1em"></div>
+  <p style="margin-top:10px" class="bel-footer">
+    <a href="https://github.com/abdevil05/bridge-explorer">Source Code</a>
+    | Explorer Revision: {{ server.revision }}
+    {% if state.info.version %}| Beldex Version: {{ state.info.version }}{% endif %}
+    | <a href="/api/status">JSON API</a>
+  </p>
+</div>
 
 </body>
 </html>

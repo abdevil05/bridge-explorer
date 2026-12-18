@@ -3,7 +3,6 @@
 {% block title %}Reserves · {% endblock %}
 
 {% block content %}
-<div class="Wrapper">
   {% set b = state.bridge %}
   <h2>Proof of reserves</h2>
   <p class="small muted">
@@ -13,37 +12,60 @@
     is a real cross-check, not an accounting identity.
   </p>
 
-  <div class="myflex">
-    <div class="bel-label">
-      <label>BDX locked</label>
-      <span class="bel-number">{{ b.gateway_balance | bdx(decimals=4) }}</span>
-      <span class="bel-sub mono">{{ state.gateway | ellipsize(10, 8) if state.gateway else '—' }}</span>
+  <div class="stat-grid">
+    <div class="stat-card">
+      <span class="label">BDX locked</span>
+      <span class="value">{{ b.gateway_balance | bdx(decimals=4) }}</span>
+      <span class="note mono">{{ state.gateway | ellipsize(10, 8) if state.gateway else '—' }}</span>
     </div>
-    <div class="bel-label">
-      <label>wBDX supply, all chains</label>
+    <div class="stat-card">
+      <span class="label">wBDX supply, all chains</span>
       {% if b.supply_complete %}
-        <span class="bel-number">{{ b.total_supply | wbdx(decimals=4) }}</span>
+        <span class="value">{{ b.total_supply | wbdx(decimals=4) }}</span>
       {% else %}
-        <span class="bel-number">unknown</span>
-        <span class="bel-sub">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
+        <span class="value">unknown</span>
+        <span class="note">{{ b.unreadable_chains | length }} of {{ b.supply | length }} chain(s) could not be read</span>
       {% endif %}
     </div>
-    <div class="bel-label">
-      <label>Difference</label>
+    <div class="stat-card">
+      <span class="label">Difference</span>
       {% if b.registered and b.difference is none %}
-        <span class="bel-number">unknown</span>
-        <span class="bel-sub">one or more chains could not be read; an unreadable chain is
+        <span class="value">unknown</span>
+        <span class="note">one or more chains could not be read; an unreadable chain is
           not an empty one, so no comparison is shown</span>
       {% elif b.registered %}
-        <span class="bel-number">{{ b.difference | bdx(decimals=4) }}</span>
-        <span class="bel-sub">
+        <span class="value">{{ b.difference | bdx(decimals=4) }}</span>
+        <span class="note">
           {% if b.difference > 0 %}in flight: deposits confirmed, mints not yet submitted
           {% elif b.difference == 0 %}exactly backed
           {% else %}⚠ unbacked wBDX{% endif %}
         </span>
       {% else %}
-        <span class="bel-number">—</span>
-        <span class="bel-sub">no bridge gateway found on this chain</span>
+        <span class="value">—</span>
+        <span class="note">no bridge gateway found on this chain</span>
+      {% endif %}
+    </div>
+    {# Two more cards so the row fills. The grid lays cards out with auto-fill, so a
+       part-filled row leaves bare tracks showing the grid's own border colour -- the
+       blockchain explorer never shows them because its ten cards divide evenly. #}
+    <div class="stat-card">
+      <span class="label">Release window used</span>
+      {% if b.release_cap %}
+        <span class="value">{{ b.epoch_released | bdx(decimals=2) }}</span>
+        <span class="note">of {{ b.release_cap | bdx(decimals=0) }} this window</span>
+      {% else %}
+        <span class="value">—</span>
+        <span class="note">no cap reported</span>
+      {% endif %}
+    </div>
+    <div class="stat-card">
+      <span class="label">Slashable backing</span>
+      {% if b.slashable_backing %}
+        <span class="value">{{ b.slashable_backing | bdx(decimals=0) }}</span>
+        <span class="note">{{ b.committee_threshold }} seats × {{ b.bridge_bond | bdx(decimals=0) }}</span>
+      {% else %}
+        <span class="value">—</span>
+        <span class="note">no gateway</span>
       {% endif %}
     </div>
   </div>
@@ -193,5 +215,4 @@
   </table>
 
   <p class="small"><a href="/api/reserves">JSON</a></p>
-</div>
 {% endblock %}

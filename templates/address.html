@@ -3,27 +3,26 @@
 {% block title %}{{ address | ellipsize(8,6) }} · {% endblock %}
 
 {% block content %}
-<div class="Wrapper">
   <h2>EVM address</h2>
   <p class="mono hash">{{ address }}</p>
 
-  <div class="myflex">
+  <div class="stat-grid">
     {% for cid, b in balances.items() %}
-      <div class="bel-label">
-        <label>wBDX on {{ b.chain.name }}</label>
-        <span class="bel-number">
+      <div class="stat-card">
+        <span class="label">wBDX on {{ b.chain.name }}</span>
+        <span class="value">
           {% if b.balance is none %}<span class="muted">unreachable</span>
           {% else %}{{ b.balance | wbdx(decimals=4) }}{% endif %}
         </span>
         {% if b.chain.address_url %}
-          <span class="bel-sub"><a href="{{ b.chain.address_url.format(address) }}">on {{ b.chain.name }} explorer</a></span>
+          <span class="note"><a href="{{ b.chain.address_url.format(address) }}">on {{ b.chain.name }} explorer</a></span>
         {% endif %}
       </div>
     {% endfor %}
-    <div class="bel-label">
-      <label>Transfers</label>
-      <span class="bel-number">{{ mints | length }} in / {{ redeems | length }} out</span>
-      <span class="bel-sub">mints received, redeems sent</span>
+    <div class="stat-card">
+      <span class="label">Transfers</span>
+      <span class="value">{{ mints | length }} in / {{ redeems | length }} out</span>
+      <span class="note">mints received, redeems sent</span>
     </div>
   </div>
 
@@ -39,5 +38,4 @@
   {% else %}
     <p><a class="PageButton ghost sm" href="/api/address/{{ address }}">VIEW AS JSON</a></p>
   {% endif %}
-</div>
 {% endblock %}

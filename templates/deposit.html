@@ -3,7 +3,6 @@
 {% block title %}Deposit · {% endblock %}
 
 {% block content %}
-<div class="Wrapper">
   <h2>Deposit → mint</h2>
   <p class="mono hash">{{ txid }}</p>
   {% if transfers | length > 1 %}
@@ -107,5 +106,4 @@
     private, so no sender address exists on chain to look up. The explorer shows the gateway
     output, which is plaintext, and the mint it caused.
   </div>
-</div>
 {% endblock %}
