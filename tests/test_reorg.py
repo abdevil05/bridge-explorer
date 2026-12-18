@@ -232,3 +232,98 @@ def test_schema_version_mismatch_is_refused(tmp_path):
     with pytest.raises(RuntimeError, match='re-index'):
         db.init(c2)
     c2.close()
+
+
+# --- a chain that is not the chain we indexed --------------------------------------
+
+class FakeEvm:
+    """The smallest EVM chain the indexer will talk to: hashes, a tip, and no logs.
+
+    Blocks are `{number: hash}`.  Replacing that dict is how a test says "this chain
+    id now answers for a different chain", which is what a rebuilt devnet, an RPC
+    re-pointed at another node, or a node restored from an older snapshot all look
+    like from here.
+    """
+
+    name = 'fake'
+    chain_id = 31337
+    deploy_block = 0
+
+    def __init__(self, blocks):
+        self.blocks = dict(blocks)
+
+    def tip(self):
+        return max(self.blocks)
+
+    def frontier(self):
+        return self.tip()
+
+    def block_hash(self, number):
+        return self.blocks[number]          # KeyError: the block is not on this chain
+
+    def logs(self, from_block, to_block):
+        return []
+
+    def block_timestamps(self, numbers):
+        return {}
+
+
+def _mint_count(conn):
+    return conn.execute('SELECT count(*) FROM evm_mint').fetchone()[0]
+
+
+def _evm_cursor(conn):
+    return db.get_cursor(conn, 'evm:31337', default=0)
+
+
+def test_a_chain_shorter_than_the_cursor_does_not_freeze_the_index(conn, monkeypatch):
+    """The failure this guards against is silent, and permanent.
+
+    A chain does not shrink, so a tip below the cursor means this chain id is no
+    longer answering for the chain that was indexed.  Writing the cursor back above
+    the tip would make every later poll return without scanning anything -- the index
+    would stop dead with no page saying so.
+
+    The rewind window is deliberately short here, so that the hashes kept from the
+    old chain all sit *above* the new chain's tip.  That is the case the hash check
+    alone cannot rescue: it finds its mismatch at the lowest block it still
+    remembers, which is already past the end of the chain now answering.
+    """
+    monkeypatch.setattr(config, 'reorg_depth', 5)
+    chain = FakeEvm({n: 'old{}'.format(n) for n in range(0, 41)})
+    indexer.poll_evm(conn, chain)
+    assert _evm_cursor(conn)['height'] == 41
+
+    # A row from the chain that is about to disappear.
+    db.put_mint(conn, {'chain_id': 31337, 'tx_hash': '0x' + 'a' * 64, 'log_index': 0,
+                       'block_number': 30, 'block_hash': 'old30', 'timestamp': 1,
+                       'to_addr': '0x' + 'b' * 40, 'amount': 10 ** 9,
+                       'beldex_txid': 'c' * 64, 'output_index': 1})
+    assert _mint_count(conn) == 1
+
+    # The same chain id, rebuilt from genesis: five blocks, none of them ours.
+    chain.blocks = {n: 'new{}'.format(n) for n in range(0, 5)}
+    indexer.poll_evm(conn, chain)
+
+    cursor = _evm_cursor(conn)
+    assert cursor['height'] <= chain.tip() + 1, (
+        'the cursor must never be left above the tip: {}'.format(dict(cursor)))
+    assert _mint_count(conn) == 0, 'a row from the old chain must not survive'
+    assert all(h.startswith('new') for h in db.known_blocks(conn, 'evm:31337', 0).values())
+
+
+def test_the_rebuilt_chain_keeps_being_indexed_afterwards(conn, monkeypatch):
+    """Recovery is not enough if it only happens once."""
+    monkeypatch.setattr(config, 'reorg_depth', 5)
+    chain = FakeEvm({n: 'old{}'.format(n) for n in range(0, 41)})
+    indexer.poll_evm(conn, chain)
+
+    chain.blocks = {n: 'new{}'.format(n) for n in range(0, 5)}
+    indexer.poll_evm(conn, chain)
+
+    chain.blocks[5] = 'new5'
+    chain.blocks[6] = 'new6'
+    indexer.poll_evm(conn, chain)
+
+    assert _evm_cursor(conn)['height'] == 7
+    assert db.known_blocks(conn, 'evm:31337', 0)[6] == 'new6'

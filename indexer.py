@@ -356,6 +356,24 @@ def poll_evm(conn, chain):
 
     conn.execute('BEGIN')
     try:
+        # A chain does not shrink.  A tip below the cursor means the chain id we are
+        # asking is no longer answering for the chain we indexed -- a devnet rebuilt
+        # from genesis, an RPC re-pointed at another node, a node restored behind
+        # where it was.  Every row above that tip describes a block this chain does
+        # not have, and leaving the cursor above the tip would freeze this chain's
+        # index for good: each later poll would fall straight through the `start >
+        # tip` return below and scan nothing, with no page saying so.  Drop what is
+        # above the tip and read the chain again from the deploy block.  That rescan
+        # is bounded by the tip itself, which is by definition shorter than what we
+        # had already read, and the writes are keyed, so re-reading costs little and
+        # changes nothing that was right.
+        if start > tip + 1:
+            log('{}: tip {} is below the cursor at {}; this is not the chain that was '
+                'indexed. Dropping everything above the tip and re-reading from block '
+                '{}'.format(chain.name, tip, start, chain.deploy_block))
+            db.rollback_evm(conn, chain.chain_id, tip + 1)
+            start = chain.deploy_block
+
         rewind = check_evm_reorg(conn, chain, window_from)
         if rewind is not None:
             start = min(start, rewind)
