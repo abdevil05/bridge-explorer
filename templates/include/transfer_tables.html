@@ -103,8 +103,13 @@
     {% set current = (not step.done) and ns.first_undone %}
     {% if not step.done %}{% set ns.first_undone = false %}{% endif %}
     <div class="step {{ 'done' if step.done else 'current' if current else '' }}">
-      <span class="mark">{{ '✔' if step.done else '⏳' if current else '·' }}</span>
-      <span class="name">{{ step.name }}</span>
+      {# The mark and the name share a row of their own, so the step can be a flex
+         column -- which is what lets a long note sit on the bottom edge instead of
+         pushing its step's heading out of line with the other three. #}
+      <span class="head">
+        <span class="mark">{{ '✔' if step.done else '⏳' if current else '·' }}</span>
+        <span class="name">{{ step.name }}</span>
+      </span>
       {% if step.note %}<span class="note">{{ step.note }}</span>{% endif %}
     </div>
   {% endfor %}

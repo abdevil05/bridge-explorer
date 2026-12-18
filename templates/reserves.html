@@ -17,7 +17,7 @@
     <div class="bel-label">
       <label>BDX locked</label>
       <span class="bel-number">{{ b.gateway_balance | bdx(decimals=4) }}</span>
-      <span class="bel-sub mono">{{ state.gateway | ellipsize(12, 10) if state.gateway else '—' }}</span>
+      <span class="bel-sub mono">{{ state.gateway | ellipsize(10, 8) if state.gateway else '—' }}</span>
     </div>
     <div class="bel-label">
       <label>wBDX supply, all chains</label>
@@ -129,20 +129,41 @@
   {% if chart %}
     <div class="chart">
       <svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
-           aria-label="Locked BDX and wBDX supply over time">
-        <line class="grid" x1="10" y1="{{ chart.height - 10 }}" x2="{{ chart.width - 10 }}"
-              y2="{{ chart.height - 10 }}"></line>
+           aria-label="Locked BDX and wBDX supply over time. Every sample is also in the
+                       samples table below this chart.">
+        {# Gridlines first, so the series are drawn over them and never under. #}
+        {% for g in chart.gridlines %}
+          <line class="grid{{ ' zero' if loop.first }}" x1="{{ chart.left }}" y1="{{ g.y }}"
+                x2="{{ chart.left + chart.plot_w }}" y2="{{ g.y }}"></line>
+          <text class="axis-label y" x="{{ chart.left - 10 }}" y="{{ g.y + 4 }}">{{ g.label }}</text>
+        {% endfor %}
+        {% for t in chart.xticks %}
+          <text class="axis-label" x="{{ t.x }}" text-anchor="{{ t.anchor }}"
+                y="{{ chart.top + chart.plot_h + 20 }}">{{ t.label }}</text>
+        {% endfor %}
+
         <polyline class="series-locked" points="{{ chart.locked }}"></polyline>
         <polyline class="series-supply" points="{{ chart.supply }}"></polyline>
-        <text class="axis-label" x="14" y="22">{{ chart.high | bdx(decimals=0) }}</text>
-        <text class="axis-label" x="14" y="{{ chart.height - 16 }}">0</text>
+
+        {# One transparent band per sample, each carrying an SVG <title>.  The browser
+           renders that as a tooltip by itself, which is how this chart gets a hover read
+           without a line of JavaScript. #}
+        <g class="hover-bands">
+          {% for b in chart.bands %}
+            <rect x="{{ b.x }}" y="{{ chart.top }}" width="{{ b.w }}" height="{{ chart.plot_h }}">
+              <title>{{ b.title }}</title>
+            </rect>
+          {% endfor %}
+        </g>
       </svg>
     </div>
     <div class="legend">
       <span class="key"><span class="swatch locked"></span> BDX locked in the gateway</span>
       <span class="key"><span class="swatch supply"></span> wBDX supply, all chains</span>
-      <span class="muted">{{ chart.from | format_datetime }} → {{ chart.to | format_datetime }}</span>
+      <span class="muted">{{ chart.samples }} samples,
+        {{ chart.from | format_datetime }} → {{ chart.to | format_datetime }}</span>
     </div>
+    <p class="small faint">Hover any point to read it. Every sample is in the table below.</p>
   {% else %}
     <p class="muted small">Not enough samples yet. The indexer records one every
       {{ config.reserve_snapshot_interval }} seconds.</p>

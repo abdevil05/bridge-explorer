@@ -28,23 +28,23 @@
 
     {{ t.timeline(d.status) }}
 
-    {% if d.status.reason %}
-      <div class="reason"><strong>Waiting:</strong> {{ d.status.reason }}</div>
-    {% endif %}
-
     {% if d.status.stale %}
-      <p class="notice notice-warn">
-        <strong>⚠ Overdue.</strong> This deposit has been confirmed and unminted for
-        {{ d.status.waiting_for | reltime(false) }}. The committee's signer warns about a
-        mint that has not landed within {{ stale_after | duration }}, so by its own
-        measure this one wants a look.
-        <br>
+      {# Overdue and the reason for the wait are one thought, so they are one block.  Two
+         amber panels stacked said the same thing twice and read as two separate faults. #}
+      <div class="reason">
+        <strong>⚠ Overdue.</strong> Confirmed and unminted for
+        {{ d.status.waiting_for | reltime(false) }} — {{ d.status.reason }}.
+        The committee's signer warns about a mint that has not landed within
+        {{ stale_after | duration }}, so by its own measure this one wants a look.
+        <br><br>
         It is not lost. A signed mint is kept and re-delivered every few minutes until the
         contract's replay guard shows it landed, and re-delivery can never pay twice. What
         a wait this long usually means is a relayer with no gas, a paused contract, or a
         signing key that has rotated since the mint was signed — the last of which needs a
         fresh signature rather than more patience.
-      </p>
+      </div>
+    {% elif d.status.reason %}
+      <div class="reason"><strong>Waiting:</strong> {{ d.status.reason }}</div>
     {% endif %}
 
     <table class="Table metadata left">

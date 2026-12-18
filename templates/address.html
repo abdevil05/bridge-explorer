@@ -37,7 +37,7 @@
   {% if raw %}
     <div class="syntax-highlight"><pre>{{ {'address': address, 'balances': balances} | tojson(indent=2) }}</pre></div>
   {% else %}
-    <p class="small"><a href="/api/address/{{ address }}">JSON</a></p>
+    <p><a class="PageButton ghost sm" href="/api/address/{{ address }}">VIEW AS JSON</a></p>
   {% endif %}
 </div>
 {% endblock %}

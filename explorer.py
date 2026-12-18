@@ -526,28 +526,71 @@ def _reserve_chart(snapshots):
 
     Drawn server-side rather than with a chart library, because the rest of the site has
     no JavaScript and a reserve chart is not worth introducing one for.
+
+    It still has to be readable, which means an axis to measure against and a way to read
+    one sample.  Both are done without script: gridlines and ticks are just lines and
+    text, and the hover read is a row of transparent bands, one per sample, each holding
+    an SVG <title>.  The browser shows that as a tooltip on its own, so a reader gets the
+    crosshair behaviour of a charting library from markup a server can render.
     """
     if len(snapshots) < 2:
         return None
     points = []
     for s in snapshots:
         supply = sum(json.loads(s['supply']).values())
-        points.append((s['timestamp'], s['gateway_balance'], supply))
+        points.append((s['timestamp'], s['gateway_balance'], supply, s['height']))
 
     t0, t1 = points[0][0], points[-1][0]
     span = max(1, t1 - t0)
     high = max(max(p[1], p[2]) for p in points) or 1
-    width, height, pad = 1100, 220, 10
+    # Room on the left for value labels and underneath for times; without it the axis
+    # text either overlaps the plot or is clipped by the viewBox.
+    width, height = 1100, 240
+    left, right, top, bottom = 78, 18, 16, 30
+    plot_w, plot_h = width - left - right, height - top - bottom
+
+    def x_of(t):
+        return left + plot_w * (t - t0) / span
+
+    def y_of(v):
+        return top + plot_h * (1 - v / high)
 
     def xy(t, v):
-        x = pad + (width - 2 * pad) * (t - t0) / span
-        y = height - pad - (height - 2 * pad) * v / high
-        return '{:.1f},{:.1f}'.format(x, y)
+        return '{:.1f},{:.1f}'.format(x_of(t), y_of(v))
+
+    # Four bands is enough to judge a magnitude without crowding a 240px-tall plot.
+    gridlines = [{'y': round(y_of(high * f), 1),
+                  'value': int(high * f),
+                  'label': fmt.bdx(int(high * f), decimals=0)}
+                 for f in (0, 0.25, 0.5, 0.75, 1.0)]
+
+    # Start, middle and end only: a tick per sample would be unreadable at this width.
+    # The anchor is set per tick rather than in CSS, because the first and last sit on the
+    # plot's edges and a centred label there would hang outside the viewBox and be clipped.
+    xticks = [{'x': round(x_of(t), 1), 'label': fmt.format_datetime(t)[11:16], 'anchor': a}
+              for t, a in ((t0, 'start'), (t0 + span // 2, 'middle'), (t1, 'end'))]
+
+    # One hover band per sample, each spanning half way to its neighbours, so every x
+    # position in the plot belongs to exactly one sample and none of them overlap.
+    bands = []
+    for i, (t, bal, sup, h) in enumerate(points):
+        x = x_of(t)
+        lo = left if i == 0 else (x + x_of(points[i - 1][0])) / 2
+        hi = left + plot_w if i == len(points) - 1 else (x + x_of(points[i + 1][0])) / 2
+        bands.append({
+            'x': round(lo, 1), 'w': round(max(1.0, hi - lo), 1),
+            'title': '{}  ·  Beldex block {}\nBDX locked {}\nwBDX supply {}'.format(
+                fmt.format_datetime(t), h, fmt.bdx(bal, decimals=4),
+                fmt.wbdx(sup, decimals=4)),
+        })
 
     return {
         'width': width, 'height': height,
-        'locked': ' '.join(xy(t, b) for t, b, _ in points),
-        'supply': ' '.join(xy(t, s) for t, _, s in points),
+        'left': left, 'top': top, 'plot_w': plot_w, 'plot_h': plot_h,
+        'locked': ' '.join(xy(t, b) for t, b, _, _ in points),
+        'supply': ' '.join(xy(t, s) for t, _, s, _ in points),
+        'gridlines': gridlines, 'xticks': xticks, 'bands': bands,
+        'samples': len(points),
         'high': high, 'from': t0, 'to': t1,
     }
 

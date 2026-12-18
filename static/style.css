@@ -23,7 +23,14 @@
     --border-strong: #2c2c2c;
     --text: #f2f2f2;
     --text-dim: #8f8f8f;
-    --text-faint: #5c5c5c;
+    /* The system's own faint ink is #5c5c5c, which on the #0d0d0d panel measures 2.91:1
+     * -- under WCAG AA for normal text (4.5:1) and under AA Large (3:1) as well.  It is
+     * not a decorative tint here: it is every table header, every card label, every key
+     * column and the chart's axis.  Lifted to the lightest step that clears AA, which
+     * keeps a visible gap below --text-dim and so keeps the three-tier hierarchy.
+     * #7c7c7c is the lightest step that clears AA against all four surfaces, not just
+     * the panel, so a label never depends on which one it happens to sit on. */
+    --text-faint: #7c7c7c;        /* 4.66:1 on --bg-panel, 4.56:1 on the lightest */
     --green: #00d959;
     --green-dim: rgba(0, 217, 89, 0.12);
     --blue: #2f7dff;
@@ -210,6 +217,7 @@ nav.mainnav {
     background: transparent; color: var(--text); border-color: var(--border-strong);
 }
 .PageButton.ghost:hover { border-color: var(--green); color: var(--green); background: transparent; }
+.PageButton.sm { padding: 7px 16px; font-size: 11px; }
 
 .pages { display: flex; align-items: center; gap: 10px; padding: 16px 0; font-size: 12px; }
 .pages a { color: var(--text-dim); }
@@ -246,8 +254,13 @@ nav.mainnav {
 .bel-label label, .stat-card .label {
     display: block;
     font-family: var(--font-display);
-    font-size: 9.5px; letter-spacing: 0.25em; text-transform: uppercase;
+    /* Slightly tighter than the system's 0.25em: these labels are whole phrases rather
+       than the one or two words a stat card usually carries. */
+    font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase;
     color: var(--text-faint);
+    /* Two lines are reserved whether or not the label needs them, so a long label does
+       not push its own value below the values of the cards beside it. */
+    min-height: 3.2em;
     margin-bottom: 10px;
 }
 .bel-number, .stat-card .value {
@@ -356,9 +369,11 @@ td.num, th.num { text-align: right; }
 
 /* Key/value detail tables: the key column is a display-type label, as .kv is in the system. */
 table.metadata td.key, td.key {
-    width: 240px;
+    /* Michroma is a wide face and 0.2em of tracking widens it further, so a two-word
+       label needed more room than the system's 240px before it broke over two lines. */
+    width: 272px;
     font-family: var(--font-display);
-    font-size: 9.5px; letter-spacing: 0.2em; text-transform: uppercase;
+    font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase;
     color: var(--text-faint);
     border-right: 1px solid var(--border);
     white-space: normal;
@@ -398,16 +413,20 @@ table.left { table-layout: fixed; }
     padding: 16px 18px;
     border-right: 1px solid var(--border);
     position: relative;
+    display: flex; flex-direction: column;
 }
 .timeline .step:last-child { border-right: 0; }
-.timeline .step .mark {
-    font-size: 13px; color: var(--text-faint);
-    display: inline-block; margin-right: 8px;
-}
+/* The step is a flex column so its note can sit on the bottom edge; the mark and the
+   name therefore need their own row, or the column would stack them. */
+.timeline .step .head { display: flex; align-items: baseline; gap: 8px; }
+.timeline .step .mark { font-size: 13px; color: var(--text-faint); flex: none; }
 .timeline .step.done .mark { color: var(--green); }
 .timeline .step .name {
     font-family: var(--font-display);
-    font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase;
+    /* One step's name is longer than the others ("Signed by the committee").  Tighter
+       tracking keeps it on one line at the usual width, so the four steps stay level
+       instead of one of them growing a second line and pushing the row taller. */
+    font-size: 9.5px; letter-spacing: 0.1em; text-transform: uppercase;
     color: var(--text-dim);
 }
 .timeline .step.done .name { color: var(--text); }
@@ -415,6 +434,9 @@ table.left { table-layout: fixed; }
     display: block; margin-top: 8px;
     font-size: 11.5px; color: var(--text-faint); line-height: 1.5;
 }
+/* Notes sit on the bottom edge, so a long one grows downward rather than shunting its
+   own step's text out of line with the others. */
+.timeline .step .note { margin-top: auto; padding-top: 8px; }
 
 /* --- meters ----------------------------------------------------------------------------- */
 
@@ -443,10 +465,23 @@ table.left { table-layout: fixed; }
     margin: 14px 0 0;
 }
 .chart svg { display: block; width: 100%; height: auto; }
-.chart .grid { stroke: var(--border-strong); stroke-width: 1; }
+
+/* Recessive: the gridlines measure the plot, they do not compete with it.  The baseline
+   is solid because it is the zero line and reads as the axis. */
+.chart .grid { stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 2 5; }
+.chart .grid.zero { stroke-dasharray: none; }
 .chart .axis-label {
     fill: var(--text-faint); font-size: 11px; font-family: var(--font-mono);
 }
+.chart .axis-label.y { text-anchor: end; }
+/* The x ticks carry their own text-anchor: the ones on the plot's edges must not be
+   centred or they hang outside the viewBox. */
+
+/* The hover layer.  Each band is an invisible hit target holding an SVG <title>, which
+   the browser turns into a tooltip without any script.  `pointer-events: all` is what
+   makes a transparent fill hoverable at all. */
+.chart .hover-bands rect { fill: transparent; pointer-events: all; }
+.chart .hover-bands rect:hover { fill: rgba(255, 255, 255, 0.04); }
 .chart .series-locked, .chart .series-supply {
     fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round;
 }
