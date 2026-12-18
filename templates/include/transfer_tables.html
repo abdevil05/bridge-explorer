@@ -116,7 +116,11 @@
 </div>
 {% endmacro %}
 
-{% macro meter(used, cap) %}
+{# `unit` is 'bdx' or 'wbdx': the gateway's release window counts native BDX leaving
+   the gateway, a chain's mint window counts wBDX coming into existence on it.  They
+   are different tokens on different chains, and printing both as BDX made the mint
+   window read "4 BDX of 10,000 BDX ... at most 1,000 wBDX per mint". #}
+{% macro meter(used, cap, unit='bdx') %}
   {# A cap of zero means the number was not available, not that the cap is zero: a real
      cap of zero would stop the bridge entirely and is worth saying out loud, not
      drawing as a full bar. #}
@@ -127,6 +131,11 @@
     <div class="meter {{ 'full' if pct >= 100 else 'high' if pct >= 80 else '' }}">
       <span style="width: {{ [pct, 100] | min }}%"></span>
     </div>
-    <span class="small muted">{{ (used or 0) | bdx(decimals=2) }} of {{ cap | bdx(decimals=2) }} ({{ '%.1f' % pct }}%)</span>
+    <span class="small muted">
+      {%- if unit == 'wbdx' -%}
+        {{ (used or 0) | wbdx(decimals=2) }} of {{ cap | wbdx(decimals=2) }}
+      {%- else -%}
+        {{ (used or 0) | bdx(decimals=2) }} of {{ cap | bdx(decimals=2) }}
+      {%- endif %} ({{ '%.1f' % pct }}%)</span>
   {% endif %}
 {% endmacro %}

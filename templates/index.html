@@ -94,7 +94,7 @@
         {% if cs.error %}
           <span class="bel-sub">unreachable: {{ cs.error | ellipsize(60, 0) }}</span>
         {% else %}
-          {{ t.meter(cs.minted_this_window, cs.window_mint_cap) }}
+          {{ t.meter(cs.minted_this_window, cs.window_mint_cap, unit='wbdx') }}
           <span class="bel-sub">
             at most {{ cs.per_tx_max | wbdx(decimals=0) }} per mint ·
             window of {{ cs.epoch_seconds }}s{% if cs.window_stale %} · nothing minted this window{% endif %}

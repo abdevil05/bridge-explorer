@@ -69,7 +69,7 @@
           <td colspan="4" class="muted">unreachable: {{ cs.error | ellipsize(70, 0) }}</td>
         {% else %}
           <td>{{ cs.total_supply | wbdx(decimals=4) }}</td>
-          <td style="min-width:200px">{{ t.meter(cs.minted_this_window, cs.window_mint_cap) }}</td>
+          <td style="min-width:200px">{{ t.meter(cs.minted_this_window, cs.window_mint_cap, unit='wbdx') }}</td>
           <td>{{ cs.per_tx_max | wbdx(decimals=0) }}</td>
           <td>{% if cs.paused %}<span class="pill pill-bad">⏸ paused</span>
               {% else %}<span class="pill pill-done">✔ live</span>{% endif %}</td>
@@ -180,7 +180,10 @@
         <td>{{ s.timestamp | format_datetime }}</td>
         <td>{{ s.height }}</td>
         <td>{{ s.gateway_balance | bdx(decimals=4) }}</td>
-        <td>{{ supply | bdx(decimals=4) }}</td>
+        {# The column is headed "wBDX supply", and the chart above it reads in wBDX:
+           printing this one in BDX made the same number carry two different units
+           on one page. #}
+        <td>{{ supply | wbdx(decimals=4) }}</td>
         <td>{{ (s.gateway_balance - supply) | bdx(decimals=4) }}</td>
       </tr>
     {% else %}
