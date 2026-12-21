@@ -85,11 +85,46 @@ for name, func in (
     app.add_template_filter(func, name)
 
 
+# The explorer ships no JavaScript at all -- not a script tag, not an inline handler;
+# the only dynamic behaviour on a page is a meta refresh -- so `script-src 'none'` costs
+# nothing and is worth more than every other header here combined: it is what makes an
+# injected script inert even if a template one day forgets to escape something.
+#
+# The rest follows what the pages actually load.  Styles come from this origin plus the
+# Google Fonts stylesheet, and `'unsafe-inline'` is needed for the handful of `style="`
+# attributes in the templates -- it weakens style-src only, which with no script is not a
+# route to execution.  Fonts come from gstatic, images and forms from here alone.
+# `frame-ancestors` is the clickjacking defence; `base-uri` stops an injected <base> from
+# re-pointing every relative link on the page.
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "script-src 'none'; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src https://fonts.gstatic.com; "
+    "img-src 'self'; "
+    "form-action 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'none'"
+)
+
+SECURITY_HEADERS = {
+    'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+}
+
+
 @app.after_request
 def add_global_headers(response):
-    for k, v in {'Cache-Control': 'no-store',
-                 'Access-Control-Allow-Origin': '*'}.items():
+    for k, v in SECURITY_HEADERS.items():
         response.headers.setdefault(k, v)
+    response.headers.setdefault('Cache-Control', 'no-store')
+    # CORS belongs to the JSON API, which exists to be read by other services.  The
+    # pages do not need it, and a header that is set everywhere by default is one nobody
+    # revisits when a page later grows something worth reading cross-origin.
+    if flask.request.path.startswith('/api/'):
+        response.headers.setdefault('Access-Control-Allow-Origin', '*')
     return response
 
 
@@ -155,6 +190,34 @@ def bounded_arg(name, default, low, high):
     except (TypeError, ValueError):
         value = default
     return max(low, min(value, high))
+
+
+# What of a committee reply may be shown.
+#
+# `bridge_get_committee` answers the Rust signer as well as this explorer, and most of
+# its reply is addressed to the signer: `ips` are the members' public addresses from
+# their uptime proofs and `x25519_keys` are their mesh channel keys, which together are
+# the address book a signer needs to build its mesh without a peers file.  Served to a
+# reader they are something else -- the current committee's reachability, in one request.
+#
+# Mainnet draws 20 members and needs 14 to sign, so seven unreachable members stall the
+# bridge.  The membership is public and must be (a custody surface that will not say who
+# holds the key cannot be audited), but naming WHERE those members are is a separate
+# disclosure, and one the Beldex blockchain explorer already declines to make: its master
+# node page renders `pubkey_ed` and the stake, never `public_ip`, though the RPC serves
+# all three.  This keeps the bridge explorer to the same line.
+#
+# `signer_keys` goes too.  It is an identity rather than an address, so it is the mildest
+# of the three, but nothing here reads it and an allowlist keeps only what is read.
+PUBLIC_COMMITTEE_FIELDS = ('epoch', 'height', 'members', 'threshold', 'size', 'active',
+                           'status')
+
+
+def public_committee(reply):
+    """A committee reply as a reader may see it: identity, never reachability."""
+    if not reply:
+        return reply
+    return {k: v for k, v in reply.items() if k in PUBLIC_COMMITTEE_FIELDS}
 
 
 # What of a chain's configuration may be shown.  An allowlist rather than a denylist:
@@ -321,7 +384,7 @@ def home(refresh=None, page=0):
     redeems = db.recent_redeems(conn, per_page, offset)
     deposits, redeems = transfer_rows(deposits, redeems, state)
 
-    committee = beldex_rpc.bridge_get_committee().get() or {}
+    committee = public_committee(beldex_rpc.bridge_get_committee().get()) or {}
     cursors = {c['source']: c for c in db.all_cursors(conn)}
 
     return flask.render_template(
@@ -670,7 +733,8 @@ def committee(raw=0):
                                   'StandbyTakeoverCompleted', 'StandbyTakeoverCancelled',
                                   'BreakGlassSignerSet')]
     return flask.render_template(
-        'committee.html', state=state, committee=committee_f.get() or {},
+        'committee.html', state=state,
+        committee=public_committee(committee_f.get()) or {},
         seats=seats_f.get() or {}, standby=standby_f.get() or {},
         rotations=rotations, raw=raw)
 
@@ -755,7 +819,7 @@ def api_reserves():
 @app.route('/api/committee')
 def api_committee():
     return _json({
-        'committee': beldex_rpc.bridge_get_committee().get(),
+        'committee': public_committee(beldex_rpc.bridge_get_committee().get()),
         'seats': beldex_rpc.bridge_get_seats().get(),
         'standby': beldex_rpc.bridge_get_standby().get(),
     })

@@ -375,3 +375,68 @@ def test_a_nonsense_limit_is_the_default_not_a_500(client):
     import explorer
     with explorer.app.test_request_context('/api/transfers?limit=abc'):
         assert explorer.bounded_arg('limit', 50, 1, 100) == 50
+
+
+# --- what the committee reply may tell a reader --------------------------------------
+
+def test_the_committee_mesh_address_book_is_never_published(client, monkeypatch):
+    """`ips` and `x25519_keys` are the signer's peer address book, not explorer content.
+
+    Mainnet needs 14 of 20 to sign, so seven unreachable members stall the bridge; the
+    membership is public by necessity, where the members *are* is a separate disclosure.
+    """
+    import beldex_rpc
+
+    full = {'epoch': 23, 'height': 2760, 'members': ['a' * 64] * 6,
+            'signer_keys': ['b' * 64] * 6, 'ips': ['203.0.113.7'] * 6,
+            'x25519_keys': ['c' * 64] * 6, 'threshold': 4, 'size': 6,
+            'active': True, 'status': 'OK'}
+
+    class _F:
+        def get(self):
+            return dict(full)
+
+    monkeypatch.setattr(beldex_rpc, 'bridge_get_committee',
+                        lambda cache_seconds=30, height=None: _F())
+    for url in ('/api/committee', '/committee', '/committee/1', '/'):
+        body = client.get(url).get_data(as_text=True)
+        assert '203.0.113.7' not in body, '{} published a member IP'.format(url)
+        assert 'c' * 64 not in body, '{} published a mesh key'.format(url)
+        assert 'b' * 64 not in body, '{} published a signer transport key'.format(url)
+    # what the page is for still arrives
+    assert 'a' * 64 in client.get('/committee/1').get_data(as_text=True)
+
+
+def test_the_committee_view_is_an_allowlist(client):
+    import explorer
+    shown = explorer.public_committee({'epoch': 1, 'members': [], 'ips': ['x'],
+                                       'a_field_added_later': 'secret'})
+    assert set(shown) <= set(explorer.PUBLIC_COMMITTEE_FIELDS)
+    assert 'ips' not in shown and 'a_field_added_later' not in shown
+    assert explorer.public_committee(None) is None    # an unreadable daemon stays None
+
+
+# --- response headers ----------------------------------------------------------------
+
+def test_every_page_carries_the_security_headers(client):
+    for url in ('/', '/committee', '/api/status', '/style.css'):
+        h = client.get(url).headers
+        assert h.get('X-Content-Type-Options') == 'nosniff', url
+        assert h.get('X-Frame-Options') == 'DENY', url
+        assert h.get('Referrer-Policy') == 'no-referrer', url
+        assert "script-src 'none'" in h.get('Content-Security-Policy', ''), url
+
+
+def test_the_csp_allows_exactly_what_the_pages_load(client):
+    """The explorer ships no JavaScript, so script-src is 'none' rather than 'self'."""
+    csp = client.get('/').headers['Content-Security-Policy']
+    assert "script-src 'none'" in csp
+    assert "frame-ancestors 'none'" in csp and "base-uri 'none'" in csp
+    # the fonts the stylesheet imports must still be reachable
+    assert 'https://fonts.googleapis.com' in csp and 'https://fonts.gstatic.com' in csp
+
+
+def test_cors_is_the_api_s_and_not_every_page_s(client):
+    assert client.get('/api/status').headers.get('Access-Control-Allow-Origin') == '*'
+    for url in ('/', '/committee', '/style.css'):
+        assert 'Access-Control-Allow-Origin' not in client.get(url).headers, url
