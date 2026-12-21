@@ -282,3 +282,96 @@ def test_an_evm_hash_with_its_prefix_is_still_described_as_one(client):
     body = _flat(r.get_data(as_text=True))
     assert 'looks like an EVM transaction hash' in body
     assert 'looks like a Beldex transaction id' not in body
+
+
+# --- what a chain's configuration may tell a reader ----------------------------------
+#
+# The config is operator-written and is attached to rows that templates render and the
+# API serialises.  `rpc` is an endpoint the operator chose, and the hosted providers
+# (Alchemy, Infura, QuickNode) put the API key in the URL path, so publishing it hands
+# out a credential.  These pin the allowlist rather than the single field: a config key
+# added later must be named before it can reach a reader.
+
+CHAIN_SERIALISING_URLS = ['/api/transfers', '/api/status', '/api/events', '/api/reserves',
+                          '/', '/events', '/reserves/1', '/committee/1']
+
+
+@pytest.fixture
+def client_with_chain(tmp_path, monkeypatch):
+    """A client whose one chain carries a provider URL with a key in its path."""
+    import explorer
+    secret = 'https://eth-mainnet.g.alchemy.com/v2/SECRET_KEY_abcdef123456'
+    cfg = {'chain_id': 31337, 'name': 'devnet', 'rpc': [secret],
+           'contract': '0x' + 'e' * 40, 'deploy_block': 0, 'confirmations': 1,
+           'tx_url': None, 'address_url': None}
+
+    class _FakeChain:
+        def __init__(self, c):
+            self.cfg = dict(c)
+            self.chain_id = c['chain_id']
+            self.name = c['name']
+
+        def tip(self):
+            return 10
+
+        def balance_of(self, _a):
+            return 0
+
+    monkeypatch.setattr(explorer, '_chains', {31337: _FakeChain(cfg)})
+    path = str(tmp_path / 'sec.sqlite3')
+    conn = db.init(db.connect(path))
+    db.put_redeem(conn, {'chain_id': 31337, 'tx_hash': EVM, 'log_index': 1,
+                         'block_number': 10, 'block_hash': 'h10', 'timestamp': 1700000000,
+                         'from_addr': ADDR, 'amount': 10 ** 9, 'fee': 0,
+                         'beldex_addr': GW})
+    conn.commit()
+    monkeypatch.setattr(config, 'database', path)
+    monkeypatch.setattr(explorer, '_gateway', GW)
+    monkeypatch.setattr(explorer, 'live_state', lambda fresh=False: _state())
+    explorer.app.config['TESTING'] = True
+    return explorer.app.test_client(), secret
+
+
+@pytest.mark.parametrize('url', CHAIN_SERIALISING_URLS)
+def test_a_configured_rpc_endpoint_is_never_published(client_with_chain, url):
+    client, secret = client_with_chain
+    body = client.get(url).get_data(as_text=True)
+    assert secret not in body, '{} published the configured RPC URL'.format(url)
+    assert 'SECRET_KEY_abcdef123456' not in body
+    assert 'alchemy' not in body.lower()
+
+
+def test_the_chain_view_is_an_allowlist_not_a_blocklist(client_with_chain):
+    """A field added to the config later must be named before it reaches a reader."""
+    import explorer
+    explorer._chains[31337].cfg['new_operator_secret'] = 'do-not-publish'
+    shown = explorer.chain_cfg(31337)
+    assert 'new_operator_secret' not in shown
+    assert 'rpc' not in shown
+    assert set(shown) <= set(explorer.PUBLIC_CHAIN_FIELDS)
+    # and it still carries what the pages and matching actually read
+    assert shown['name'] == 'devnet' and shown['confirmations'] == 1
+
+
+# --- numbers that arrive from a URL --------------------------------------------------
+
+def test_an_enormous_page_number_is_not_a_500(client):
+    """page x per_page used to leave SQLite's integer range: a 500 anyone could ask for."""
+    for url in ('/page/999999999999999999999999', '/events/page/999999999999999999999999'):
+        assert client.get(url).status_code == 200, url
+
+
+def test_a_negative_limit_cannot_lift_the_cap(client):
+    """SQLite reads a negative LIMIT as no limit, so the cap must have a floor too."""
+    import explorer
+    with explorer.app.test_request_context('/api/transfers?limit=-1'):
+        assert explorer.bounded_arg('limit', 50, 1, 100) == 1
+    with explorer.app.test_request_context('/api/transfers?limit=99999999999999999999'):
+        assert explorer.bounded_arg('limit', 50, 1, 100) == 100
+
+
+def test_a_nonsense_limit_is_the_default_not_a_500(client):
+    assert client.get('/api/transfers?limit=abc').status_code == 200
+    import explorer
+    with explorer.app.test_request_context('/api/transfers?limit=abc'):
+        assert explorer.bounded_arg('limit', 50, 1, 100) == 50

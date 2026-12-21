@@ -126,15 +126,65 @@ def chain(chain_id):
     return chains().get(int(chain_id))
 
 
+# A page number arrives from the URL and is multiplied by the page size to make an
+# OFFSET.  Unbounded, that product leaves the range SQLite can hold and the query raises
+# `OverflowError: Python int too large to convert to SQLite INTEGER` -- a 500 anyone can
+# ask for.  The index will never hold this many rows, so a page past the cap is empty
+# either way; capping keeps the answer the empty page it already was.
+MAX_PAGE = 1000000
+
+
+def page_offset(page, per_page):
+    """The OFFSET for `page`, capped so it cannot leave SQLite's integer range."""
+    return max(0, min(int(page), MAX_PAGE)) * per_page
+
+
+def bounded_arg(name, default, low, high):
+    """A whole number from the query string, held between `low` and `high`.
+
+    Out of range is clamped rather than refused, which is what the paging already does
+    for a page past the end.  Nonsense is the default: a querystring is typed by hand
+    often enough that `?limit=all` should answer the question rather than raise.
+
+    The lower bound is not decoration.  SQLite reads a negative LIMIT as *no limit*, so
+    `?limit=-1` would quietly return the whole table in one response -- the cap this
+    argument exists to enforce, removed by the argument itself.
+    """
+    try:
+        value = int(flask.request.args.get(name, default))
+    except (TypeError, ValueError):
+        value = default
+    return max(low, min(value, high))
+
+
+# What of a chain's configuration may be shown.  An allowlist rather than a denylist:
+# the configuration is operator-written and grows, and the next field added to it should
+# have to be named here before it reaches a reader, instead of being published by
+# default and noticed later.
+#
+# `rpc` is the field this exists for.  It is an endpoint the operator chose, and with
+# Alchemy, Infura and QuickNode the API key sits in the URL path, so serialising it hands
+# a billable credential to anyone who asks for a transfer.  Nothing on a page or in the
+# API needs it: templates read `name`, `tx_url` and `address_url`, `matching` reads
+# `name` and `confirmations`, and `evm.Chain` connects from `self.urls`, not from the
+# dict that is handed out here.
+PUBLIC_CHAIN_FIELDS = ('chain_id', 'name', 'contract', 'deploy_block', 'confirmations',
+                       'tx_url', 'address_url')
+
+
 def chain_cfg(chain_id):
     """A chain's config as a plain dict, with a usable name even for an unknown chain.
+
+    Only the fields in `PUBLIC_CHAIN_FIELDS`: everything this returns is attached to rows
+    that templates render and the JSON API serialises, so it is a public view of the
+    configuration and not the configuration itself.
 
     An unknown chain id can only come out of the index, which means the configuration
     changed under a row that is already there.  Showing the id is better than a 500.
     """
     c = chain(chain_id)
     if c is not None:
-        return c.cfg
+        return {k: v for k, v in c.cfg.items() if k in PUBLIC_CHAIN_FIELDS}
     return {'chain_id': int(chain_id), 'name': 'chain {}'.format(chain_id),
             'confirmations': 12}
 
@@ -266,8 +316,9 @@ def home(refresh=None, page=0):
     state = live_state()
     conn = index_db()
     per_page = config.transfers_per_page
-    deposits = db.recent_deposits(conn, per_page, page * per_page)
-    redeems = db.recent_redeems(conn, per_page, page * per_page)
+    offset = page_offset(page, per_page)
+    deposits = db.recent_deposits(conn, per_page, offset)
+    redeems = db.recent_redeems(conn, per_page, offset)
     deposits, redeems = transfer_rows(deposits, redeems, state)
 
     committee = beldex_rpc.bridge_get_committee().get() or {}
@@ -490,7 +541,7 @@ def address(address, raw=0):
 
     balances = {}
     for cid, c in chains().items():
-        balances[cid] = {'chain': c.cfg, 'balance': c.balance_of(address)}
+        balances[cid] = {'chain': chain_cfg(cid), 'balance': c.balance_of(address)}
 
     return flask.render_template('address.html', state=state, address=address,
                                  mints=mints, redeems=redeems, balances=balances,
@@ -630,8 +681,9 @@ def events(page=0):
     state = live_state()
     conn = index_db()
     per_page = 100
-    contract = db.contract_events(conn, per_page, page * per_page)
-    gateway_evs = db.gateway_events(conn, per_page, page * per_page)
+    offset = page_offset(page, per_page)
+    contract = db.contract_events(conn, per_page, offset)
+    gateway_evs = db.gateway_events(conn, per_page, offset)
     for e in contract:
         e['chain'] = chain_cfg(e['chain_id'])
         e['description'] = evm.EVENT_DESCRIPTIONS.get(e['name'], e['name'])
@@ -777,7 +829,7 @@ def api_events():
 @app.route('/api/transfers')
 def api_transfers():
     conn = index_db()
-    n = min(int(flask.request.args.get('limit', 50)), config.max_transfers_per_page)
+    n = bounded_arg('limit', 50, 1, config.max_transfers_per_page)
     # Through transfer_rows, exactly as the home page's tables are built: the list used
     # to hand back bare rows, so a caller could not tell a minted transfer from a stuck
     # one without a second request per transfer -- the one question the API is for.
